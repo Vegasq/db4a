@@ -13,6 +13,7 @@
  *                bank register one bit at a time (9 writes to set a bank)
  */
 #include "z80.h"
+#include "sound_driver.h"
 #include "psg.h"
 #include "ym2612.h"
 #include "m68k.h"
@@ -30,6 +31,7 @@ void hal_z80_init(void) {
     memset(z80ram, 0, sizeof z80ram);
     bank = 0; bus_granted = 1; z80_reset_held = 1;
     z80_reset();
+    sound_driver_init(z80ram);
 }
 
 int  hal_z80_running(void) { return !bus_granted && !z80_reset_held; }
@@ -39,10 +41,12 @@ const uint8_t *hal_z80_ram(void) { return z80ram; }
    reset is asserted, and the bank register are as much part of the machine as
    the RAM itself, and a save state that omitted them would resume with the
    sound CPU in the wrong state. */
-typedef struct { uint16_t bank; int granted; int held; } z80bus_t;
+/* The v2 state has two alignment bytes after bank. Give them an explicit
+ * zero value so a save never includes uninitialised stack bytes. */
+typedef struct { uint16_t bank, reserved; int granted; int held; } z80bus_t;
 size_t hal_z80_bus_size(void) { return sizeof(z80bus_t); }
 void hal_z80_bus_save(void *p) {
-    z80bus_t b = { bank, bus_granted, z80_reset_held };
+    z80bus_t b = { bank, 0, bus_granted, z80_reset_held };
     memcpy(p, &b, sizeof b);
 }
 void hal_z80_bus_load(const void *p) {

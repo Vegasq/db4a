@@ -10,8 +10,14 @@
 
 void hal_z80_init(void);
 
+#ifdef DB4A_LINKED
+uint32_t system_reset(void) {
+    const uint32_t stack = 0xfffffffa, entry = 0x200;
+#else
 uint32_t system_reset(const uint8_t *rom, size_t len) {
     hal_set_rom(rom, len);
+    const uint32_t stack = m68k_read32(0), entry = m68k_read32(4);
+#endif
     hal_reset_ram();
     vdp_reset();
     psg_reset();
@@ -19,11 +25,11 @@ uint32_t system_reset(const uint8_t *rom, size_t len) {
     hal_z80_init();
     invariant_init();
 
-    CPU.a[7]  = m68k_read32(0);
+    CPU.a[7]  = stack;
     CPU.ssp   = CPU.a[7];
     CPU.super = true;
     CPU.imask = 7;
-    return m68k_read32(4);
+    return entry;
 }
 
 uint32_t system_frame(uint32_t pc) {

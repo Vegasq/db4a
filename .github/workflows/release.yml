@@ -39,10 +39,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install SDL2 and capstone
+      - name: Install SDL2, capstone and Pillow
         run: |
           sudo apt-get update && sudo apt-get install -y libsdl2-dev
-          python3 -m pip install --break-system-packages capstone || python3 -m pip install capstone
+          python3 -m pip install --break-system-packages capstone pillow || python3 -m pip install capstone pillow
       - name: Build and run the unit tests
         run: make
       - name: Start skips the intro
@@ -78,6 +78,7 @@ jobs:
             mingw-w64-x86_64-SDL2
             mingw-w64-x86_64-python
             mingw-w64-x86_64-python-capstone
+            mingw-w64-x86_64-python-pillow
       # MSYS2's git is a separate installation from the one actions/checkout
       # ran, and does not have this tree on its safe.directory list.
       # tools/package.sh asks git for the branch and commit, so it needs to.
@@ -126,7 +127,7 @@ jobs:
             echo
             echo '**This tag rolls.** There is no version scheme yet, so this release is deleted and recreated on every push to `master` and always describes the current tip. Anything you want to keep, keep the file.'
             echo
-            echo 'The archives contain the cartridge, because the translated code reads its graphics, maps and sound data out of it at run time. See the Legal section of the repository README.'
+            echo 'The executable contains extracted graphics, maps and sound data. No cartridge file is required. See the Legal section of the repository README.'
           } > notes.md
 
           # Delete rather than edit: it is the one operation that leaves no

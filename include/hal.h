@@ -6,6 +6,7 @@
 void hal_set_rom(const uint8_t *data, size_t len);
 void hal_reset_ram(void);
 extern unsigned long hal_io_reads, hal_io_writes;
+extern unsigned long hal_sr_writes;
 
 /* Emitted by tools/recomp.py into src/gen/blocks.c */
 extern const uint32_t BLOCK_ADDR[];
@@ -18,8 +19,11 @@ uint32_t m68k_run_until(uint32_t pc, uint64_t deadline);
 uint32_t m68k_run_frame(uint32_t pc);
 int hal_z80_running(void);
 extern uint32_t m68k_last_unknown;
+extern uint32_t m68k_cur_block;
 const uint8_t *hal_ram_ptr(size_t *len);
 uint8_t *hal_ram_mut(size_t *len);   /* checker only, see hal_stub.c */
+void *hal_ram_state(size_t *len);   /* writable save-state view */
+extern int hal_native_shadow;       /* disallow irreversible bus access in a speculative call */
 
 /* 68000 cycles in one PAL frame.
  *

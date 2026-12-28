@@ -52,6 +52,15 @@ struct obj_piece {
  * own run is untouched, so nothing here can change what the game does. */
 unsigned objects_margin(struct obj_piece *out, unsigned max, int ext, int exth);
 
+/* Pixel coordinates relative to the original map viewport. A negative
+ * cargo value means the unit has no spice hold. */
+struct unit_bar {
+    int x, top, cargo;
+    unsigned health, maximum;
+};
+unsigned objects_bars(struct unit_bar *out, unsigned max,
+                      const struct obj_piece *drawn, unsigned count);
+
 /* Snapshot the prediction. Call on entry to $1088. */
 void objects_predict(void);
 

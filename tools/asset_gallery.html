@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>db4a · Art catalog</title>
+<style>
+* {box-sizing:border-box}
+:root {color-scheme:dark;--ink:#f4ead3;--soft:#bab3a5;--edge:#413e38;--paper:#1e1e1b;--gold:#f5b751}
+body {margin:0;background:#151513;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header,main,footer {max-width:1450px;margin:auto;padding:22px 32px}
+header {display:flex;gap:20px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--edge)}
+h1,h2,p {margin:0} h1 {font-size:21px;letter-spacing:-.6px} h2 {font-size:30px;letter-spacing:-1px}
+strong,a {color:var(--gold)} a {text-underline-offset:4px}
+main {display:grid;grid-template-columns:215px minmax(0,1fr);gap:36px}
+label,small {font:600 11px/1.6 monospace;text-transform:uppercase;letter-spacing:1.2px;color:var(--soft)}
+nav {display:grid;gap:3px;max-height:70vh;overflow:auto;margin-top:10px;scrollbar-color:var(--edge) transparent}
+button,input,select {color:var(--ink);font:inherit;background:var(--paper);border:1px solid var(--edge);border-radius:4px;padding:8px 12px}
+button {text-align:left;cursor:pointer;background:none;border-color:transparent}
+button[aria-current=true] {background:#3b3021;color:var(--gold)}
+button:hover {border-color:var(--gold)}
+input {display:block;width:100%;margin-top:8px}
+section {min-width:0}
+.line {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0}
+#subtitle,footer,aside {color:var(--soft)}
+#viewer {position:relative;overflow:auto;border:1px solid var(--edge);background:#080807;margin:20px 0 12px;max-height:52vh}
+#board {position:relative;width:fit-content;margin:auto}
+#map,#sheet,#colors,#grid {display:block;image-rendering:pixelated}
+[hidden] {display:none!important}
+#map.interactive,#grid {cursor:crosshair}
+#colors {height:auto}
+#paletteBrowser {max-width:1450px;margin:auto;padding:0 32px}
+summary {color:var(--gold);cursor:pointer}
+#paletteBrowser p {margin:15px 0;color:var(--soft)}
+#paletteList {display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:20px;max-height:55vh;overflow:auto;padding:6px 0}
+#paletteList img {display:block;max-width:100%;height:auto;image-rendering:pixelated;margin:8px 0}
+#paletteList code {display:block;color:var(--soft)}
+#paletteLinks a {display:block;margin-top:5px}
+#views {min-width:200px}
+#marker,#tile {position:absolute;outline:2px solid white;box-shadow:0 0 0 4px #331f09;pointer-events:none}
+#locator {color:var(--gold);min-height:24px;font:14px/1.55 monospace}
+#strip {max-height:50vh;overflow:auto;display:inline-block;max-width:100%}
+#sheetbox {position:relative;width:fit-content;background:black}
+#cards {display:flex;align-items:flex-start;flex-wrap:wrap;gap:30px;margin-top:12px}
+aside {flex:1;min-width:225px}
+aside div {margin:0 0 15px}
+code {font:14px/1.5 monospace;color:#efddb9;overflow-wrap:anywhere}
+footer {padding-top:16px;border-top:1px solid var(--edge);font-size:14px}
+@media (max-width:720px) {main {grid-template-columns:minmax(0,1fr);gap:12px}
+header,main,footer {padding:15px} nav {max-height:150px} h2 {font-size:24px}}
+</style>
+<header><h1><strong>db4a</strong> &nbsp; Art catalog</h1><a href="manifest.json">ROM manifest</a></header>
+<details id="paletteBrowser"><summary id="paletteTitle">Source palettes</summary>
+<p>Download an RGB PNG to <code>art/colors/</code>. Keep its dimensions and swatch order. Shared palettes affect several screens. Cards and full backgrounds include their own colors.</p>
+<div id="paletteList"></div></details>
+<main>
+<div><label for="filter">Scenes &amp; sheets</label><input type="search" id="filter" placeholder="Filter by name">
+<nav id="nav" aria-label="Assets"></nav></div>
+<section>
+<small id="type"></small>
+<div class="line"><h2 id="name"></h2><select id="views" aria-label="Preview variant" hidden></select><select id="zoom" aria-label="Preview zoom"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="6">6×</option><option value="10">10×</option></select></div>
+<p id="subtitle"></p>
+<div id="viewer"><div id="board"><img id="map" alt=""><canvas id="grid" hidden></canvas><span id="marker" hidden></span></div></div>
+<p id="locator" role="status"></p>
+<p id="whole" hidden><a id="background" download>Download the complete background</a> · 512 × 224 indexed PNG · Save in <code>art/backgrounds/</code>. Use a single palette bank per 8 × 8 tile. This file replaces both the sheet and its palette.</p>
+<div class="line"><label>Indexed artwork</label><a id="link" download></a></div>
+<div id="cards">
+<div id="strip"><div id="sheetbox"><img id="sheet" alt=""><span id="tile" hidden></span></div></div>
+<aside>
+<div><small>Used by</small><p id="usage"></p></div>
+<div><small>Pattern data</small><p id="details"></p></div>
+<div id="swatches"><small>Preview colors</small><img id="colors" alt="Palette banks" width="224" height="56"><p id="source"></p></div>
+<div id="paletteLinks"></div>
+<div><small>Replace artwork</small><p>Keep the dimensions and indices 0–15. Put your sheet in <code id="destination"></code>, then run</p><code>make preview-art ART=art</code><p>Open <code>build/art-preview/index.html</code> to review it or play with</p><code>make play-port ART=art</code></div>
+</aside>
+</div>
+</section>
+</main>
+<footer>Static plane previews show the complete tilemap. Live sprites, scrolling and overlays are separate. The grayscale sheet preserves each 4-bit index. Keep your edits outside the generated directory.</footer>
+<script type="application/json" id="catalog">__CATALOG__</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const catalog = JSON.parse(el("catalog").textContent);
+function colorLink(path, preview) {
+  const swatch = catalog.colors[path];
+  const link = document.createElement("a");
+  link.href = path;
+  link.download = path.split("/").pop();
+  link.textContent = preview ? swatch.label : path;
+  if (preview) {
+    const img = new Image();
+    img.src = path;
+    img.width = Math.min(224, swatch.width*14);
+    img.alt = swatch.label + " colors";
+    const info = document.createElement("code");
+    info.textContent = link.download + " · " + swatch.width + " × " + swatch.height;
+    link.append(img, info);
+  }
+  return link;
+}
+const colorPaths = Object.keys(catalog.colors);
+el("paletteTitle").textContent = "Browse all " + colorPaths.length + " source palettes";
+for (const path of colorPaths) el("paletteList").append(colorLink(path, true));
+const pretty = name => name.replaceAll("-", " ").replace(/\b\w/g, x => x.toUpperCase());
+let current;
+const selections = {};
+const group = item => item?.group || (item?.type === "Briefing portrait" ? "portrait" : item?.views ? "territory" : "plane");
+const atlas = new Image();
+atlas.onload = () => { if (current?.grids) view(); };
+atlas.src = "preview/battlefield.png";
+el("zoom").prepend(new Option("½×", "0.5"), new Option("¼×", "0.25"));
+el("zoom").value = "1";
+function drawGrid(layout, scale) {
+  const canvas = el("grid");
+  const {cells,width} = layout;
+  canvas.width = width * 32;
+  canvas.height = cells.length / width * 32;
+  canvas.style.width = canvas.width * scale + "px";
+  canvas.style.height = canvas.height * scale + "px";
+  el("locator").textContent = layout.note;
+  if (!atlas.naturalWidth) return;
+  const ctx = canvas.getContext("2d");
+  for (const [i,tile] of cells.entries()) {
+    if (tile < 0) continue;
+    ctx.drawImage(atlas, tile%18*32, Math.floor(tile/18)*32, 32, 32,
+                  i%width*32, Math.floor(i/width)*32, 32, 32);
+  }
+}
+function view() {
+  const i = el("views").selectedIndex;
+  const scale = Number(el("zoom").value);
+  const img = el("map");
+  const item = current;
+  el("marker").hidden = el("tile").hidden = true;
+  img.hidden = Boolean(item.grids);
+  el("grid").hidden = !item.grids;
+  if (item.grids) return drawGrid(item.grids[i], scale);
+  img.classList.toggle("interactive", Boolean(item.words || item.frameWords?.[i]));
+  if (item.words) {
+    img.src = "preview/" + item.name + ".png";
+    img.alt = pretty(item.name) + " plane";
+    el("locator").textContent = "Select a tile on the map to locate its artwork.";
+  } else if (item.views) {
+    img.src = item.views[i][0];
+    img.alt = pretty(item.name) + " · " + item.views[i][1];
+    if (item.focus && !item.name.endsWith("-face")) {
+      const [x,y,w,h] = item.focus;
+      el("marker").hidden = false;
+      Object.assign(el("marker").style, {left:x*scale+"px",top:y*scale+"px",width:w*scale+"px",height:h*scale+"px"});
+    }
+    el("locator").textContent = item.frameWords?.[i] ? "Select a tile to locate its artwork." : item.note;
+  } else {
+    el("locator").textContent = "";
+    return;
+  }
+  img.width = item.columns * 8 * scale;
+}
+function gridScale(item, i) {
+  const w = item.grids[i].width;
+  el("zoom").value = w > 32 ? "0.25" : w > 18 ? "0.5" : w < 10 ? "3" : "1";
+}
+function choose(item) {
+  if (group(current) !== group(item)) {
+    if (item.grids) gridScale(item, selections[group(item)] || 0);
+    else el("zoom").value = item.views ? (item.columns < 16 ? "6" : "2") : "1";
+  }
+  current = item;
+  const bank = catalog.sheets[item.sheet];
+  el("name").textContent = pretty(item.name);
+  el("whole").hidden = !item.background;
+  if (item.background) el("background").href = item.background;
+  el("type").textContent = item.type;
+  const links = el("paletteLinks");
+  links.replaceChildren();
+  links.hidden = !item.swatches.length;
+  if (!links.hidden) {
+    const label = document.createElement("small");
+    label.textContent = "Palette files for art/colors/";
+    links.append(label, ...item.swatches.map(path => colorLink(path, false)));
+  }
+  el("usage").textContent = bank.uses.map(pretty).join(", ") || item.type;
+  el("details").textContent = bank.tiles + " tiles · " + bank.layout + " · " + bank.location;
+  el("link").href = el("link").textContent = bank.path || "tiles/" + item.sheet + ".png";
+  el("destination").textContent = "art/" + el("link").textContent;
+  el("sheet").src = el("link").href;
+  el("sheet").alt = pretty(item.sheet) + " pattern sheet";
+  el("sheet").width = bank.columns * 8 * bank.scale;
+  el("swatches").hidden = !item.palette;
+  el("viewer").hidden = el("zoom").hidden = !(item.words || item.views);
+  const options = el("views");
+  options.hidden = !item.views || item.views.length < 2;
+  options.replaceChildren();
+  if (item.views) {
+    for (const [,title] of item.views) options.add(new Option(title));
+    options.selectedIndex = Math.min(selections[group(item)] || 0, item.views.length - 1);
+  }
+  el("strip").scrollTop = el("viewer").scrollTop = el("viewer").scrollLeft = 0;
+  el("subtitle").textContent = item.grids ? "Choose a building or terrain grid, then select a tile to find its source." : item.words ? item.columns + " columns · " + item.words.length/item.columns + " rows · " + item.plane + " plane" : item.views ? "Color preview" : bank.path?.startsWith("cards/") ? "96 × 56 pixels · Edit the image and palette together" : "Pattern sheet";
+  view();
+  if (item.palette) {
+    el("colors").src = item.palette;
+    el("source").textContent = item.paletteNote;
+  }
+  Array.from(el("nav").children).forEach(b => b.setAttribute("aria-current", b.item === item));
+}
+function mark(box, x, y, size) {
+  box.hidden = false;
+  Object.assign(box.style, {left:x*size+"px", top:y*size+"px", width:size+"px", height:size+"px"});
+}
+el("grid").onclick = el("map").onclick = event => {
+  const words = current.words || current.frameWords?.[el("views").selectedIndex];
+  if (!words && !current.grids) return;
+  const size = 8 * Number(el("zoom").value);
+  const col = Math.floor(event.offsetX/size), row = Math.floor(event.offsetY/size);
+  let attr, cell;
+  if (current.grids) {
+    const g = current.grids[el("views").selectedIndex];
+    cell = g.cells[Math.floor(row/4)*g.width + Math.floor(col/4)];
+    if (!(cell >= 0)) return;
+    attr = current.patterns[cell*16 + (row%4)*4 + col%4];
+  } else {
+    attr = words[row*current.columns + col];
+    if (!(attr >= 0)) return;
+  }
+  const pattern = attr & 2047;
+  const bank = catalog.sheets[current.sheet];
+  mark(el("marker"), col, row, size);
+  const slot = bank.cells?.[pattern] ?? pattern;
+  const x = slot % bank.columns, y = Math.floor(slot / bank.columns);
+  const shown = pattern < bank.tiles;
+  const flags = [attr & 2048 ? "flip X" : "", attr & 4096 ? "flip Y" : "", attr & 32768 ? "priority" : ""];
+  const loc = shown ? "sheet pixel " + x*8 + ", " + y*8 : "outside this sheet";
+  const count = current.counts?.[pattern];
+  const terrain = current.classes?.[cell];
+  const kind = {8:"spice", 9:"thick spice"}[terrain];
+  const label = terrain === undefined ? "" : "Cell " + cell + " · Class " + terrain + (kind ? " · " + kind : "");
+  el("locator").textContent = [label, "Tile " + pattern, loc, "bank " + (attr >> 13 & 3), ...flags,
+    count ? count + (count === 1 ? " atlas use" : " atlas uses") : ""].filter(Boolean).join(" · ");
+  el("tile").hidden = !shown;
+  if (shown) {
+    mark(el("tile"), x, y, 8*bank.scale);
+    el("strip").scrollTop = y*8*bank.scale - el("strip").clientHeight/2;
+    el("strip").scrollLeft = x*8*bank.scale - el("strip").clientWidth/2;
+  }
+};
+el("zoom").onchange = view;
+el("views").onchange = () => {
+  selections[group(current)] = el("views").selectedIndex;
+  if (current.grids) gridScale(current, el("views").selectedIndex);
+  el("viewer").scrollTop = el("viewer").scrollLeft = 0;
+  view();
+};
+for (const item of catalog.items) {
+  const button = document.createElement("button");
+  button.item = item;
+  button.textContent = (item.name.startsWith("mission-") && item.type !== "Mission sprite") ? item.type : pretty(item.name);
+  button.onclick = () => { location.hash = item.name; choose(item); };
+  el("nav").append(button);
+}
+el("filter").oninput = () => {
+  const q = el("filter").value.toLowerCase().trim();
+  for (const b of el("nav").children)
+    b.hidden = ![b.textContent,b.item.name,b.item.sheet,b.item.type,...catalog.sheets[b.item.sheet].uses.map(pretty),
+      ...(b.item.grids ? b.item.views.map(v => v[1]) : [])].join(" ").toLowerCase().includes(q);
+};
+function openAsset() {
+  choose(catalog.items.find(i => i.name === location.hash.slice(1)) || catalog.items[0]);
+  const button = el("nav").querySelector('[aria-current="true"]');
+  if (button) el("nav").scrollTop = button.offsetTop - el("nav").firstElementChild.offsetTop;
+}
+window.onhashchange = openAsset;
+openAsset();
+</script>
+</html>

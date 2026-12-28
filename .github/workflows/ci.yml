@@ -83,14 +83,14 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-      - name: Install SDL2 and capstone
+      - name: Install SDL2, capstone and Pillow
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update && sudo apt-get install -y libsdl2-dev
           else
             brew install sdl2
           fi
-          python3 -m pip install --break-system-packages capstone || python3 -m pip install capstone
+          python3 -m pip install --break-system-packages capstone pillow || python3 -m pip install capstone pillow
       - name: The cartridge must be present
         run: |
           make verify-rom || {
@@ -128,6 +128,7 @@ jobs:
             mingw-w64-x86_64-SDL2
             mingw-w64-x86_64-python
             mingw-w64-x86_64-python-capstone
+            mingw-w64-x86_64-python-pillow
       # capstone comes from MSYS2, not pip. pip has no wheel for MSYS2's Python,
       # so it falls back to building from source, which wants cmake and then
       # fails looking for a capstone.dll it never produced.
@@ -148,7 +149,7 @@ jobs:
       - name: Install SDL2, capstone and PIL
         run: |
           sudo apt-get update && sudo apt-get install -y libsdl2-dev python3-pil
-          python3 -m pip install --break-system-packages capstone || python3 -m pip install capstone
+          python3 -m pip install --break-system-packages capstone pillow || python3 -m pip install capstone pillow
       - name: Build
         run: make
       # Each of these is a property the project has broken at least once.

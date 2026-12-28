@@ -58,6 +58,8 @@
  * recorded mission with the override on and off and requires identical frames.
  */
 #include "native.h"
+#include "script.h"
+#include "unit.h"
 #include "config.h"
 #include "m68k.h"
 #include "mouse.h"
@@ -489,43 +491,14 @@ uint32_t native_placement_scroll(void) {
     return 0x66F4u;
 }
 
-/* `faithful` says whether the override reproduces the cartridge exactly.
- * make check-native verifies only those -- comparing a deliberate behaviour
- * change against the code it deliberately differs from would fail by
- * construction, and a checker that is expected to fail is worth nothing.
- * A modern override is also not registered at all unless it is switched on,
- * so a faithful run never takes it. */
-static const struct { uint32_t pc; native_fn fn; int faithful; } TABLE[] = {
-    { 0x706Cu, native_cursor_scroll,    1 },
-    { 0x64D2u, native_placement_scroll, 0 },
-};
-
-/* When the override may run.
- *
- * Always, unless DB4A_NATIVE=0. Faithful overrides are free: replacing the
- * cartridge's blocks with C changes nothing observable.
- *
- * This used to be gated on mouse control, on the belief that an override
- * costs fidelity. The reasoning was that m68k_run_until checks the slice
- * deadline BETWEEN blocks, so collapsing an eight-block, ~1000-cycle routine
- * into one indivisible step moves where the 68000 yields to the Z80. A figure
- * of 0.62% of pixels was recorded against it, and task #23 -- interleave on
- * absolute cycle position -- was raised to fix it before migrating more
- * routines.
- *
- * That measurement was wrong. Re-measured 2026-08-23 across the whole recorded
- * mission, DB4A_NATIVE=0 against =1, at frames 2000/6000/10000/14000/18000:
- * zero differing pixels and zero differing RAM bytes at every one, with the
- * checker confirming the override really did execute (9093 calls, 0
- * mismatched). The original figure was almost certainly taken before the
- * register and flag fixes landed, and read as still-diverging from stale
- * output.
- *
- * The theory was plausible enough to survive unexamined for a while, which is
- * the argument for re-measuring a number before building on it rather than
- * after.
- */
-int placement_override_active(void);
+/* The faithful playback and placement cursors now run one cartridge
+ * block at a time in cursor_pan.c. Only the configurable modern modes
+ * replace the entire span at once. */
+static native_fn modern_cursor(uint32_t pc) {
+    if (pc == 0x706c && mouse_enabled()) return native_cursor_scroll;
+    if (pc == 0x64d2 && placement_override_active()) return native_placement_scroll;
+    return NULL;
+}
 
 int native_active(void) {
     static int v = -1;
@@ -548,18 +521,13 @@ int native_checking(void) {
 }
 
 native_fn native_lookup(uint32_t pc) {
-    for (unsigned i = 0; i < sizeof TABLE / sizeof TABLE[0]; i++) {
-        if (TABLE[i].pc != pc) continue;
-        /* A modern override is not registered unless it is switched on, so a
-           faithful run never takes it and check-native never sees it. */
-        if (!TABLE[i].faithful && !placement_override_active()) return NULL;
-        return TABLE[i].fn;
-    }
-    return NULL;
+    native_fn script = script_lookup(pc);
+    if (script) return script;
+    native_fn modern = modern_cursor(pc);
+    if (modern) return modern;
+    return unit_lookup(pc);
 }
 
 int native_faithful_only(uint32_t pc) {
-    for (unsigned i = 0; i < sizeof TABLE / sizeof TABLE[0]; i++)
-        if (TABLE[i].pc == pc) return TABLE[i].faithful;
-    return 1;
+    return modern_cursor(pc) == NULL;
 }

@@ -3288,3 +3288,967 @@ on `TABLE` as the thing that let `remaster` add non-faithful overrides without
 touching the lookup. That flag is now the entire boundary rather than a
 preparation for one, and `native_lookup` gating a non-faithful entry on
 `placement_override_active()` is what a branch used to do.
+
+---
+
+## 2026-12-27 — REA survey and a model trial for M9
+
+The [survey](decompilation.md) compared Ghidra with five replays. It
+listed all 586 observed 68000 call targets after seeding. Pseudocode was
+available for 575. The interpreter still needs control-flow recovery.
+The [implementation plan](decompilation-plan.md) separates that work from
+a six-routine trial of smaller models. The initial survey preceded inference.
+
+`make decomp-packet PC=01179A` prepares one task. The opt-in
+`make check-decomp-pilot PC=01108A` used a local, previously verified C
+control at `build/decomp/01108A.c`. The 19,000-frame run checked 3,011
+calls with zero differences. Five RAM and framebuffer pairs matched.
+Charging 245 cycles instead of 246 correctly failed. The ordinary
+`make check-native` still checked 9,093 cursor calls with zero mismatches.
+The trial candidate is linked only into a temporary test executable.
+
+
+## 2026-12-27 — M9 implementation and playback checks
+
+The clean headless and SDL builds passed the unit, operand, map, native,
+save-state, object and three-house checks. `make check-decomp-routes`
+matched transition and Z80 counts on six routes. All 11,951 retained block
+bodies matched the baseline source. The [work queue](decompilation-plan.md)
+lists the removed decodes, the extra menu route and outstanding coverage.
+
+The EMC decoder reproduced four files. Traces at `$016F40` and `$01729C`
+account for 59 interpreter blocks. The new native callback at `$01108A`
+matched 14,461 calls in 95,000 frames. `make check-native` also detects
+deliberate faults in return, register, flag, timing and RAM effects.
+The menu test reached both branches at `$009472`, all 512 commands and
+seven of the nine missing call targets. Two targets behind unused
+command `$24` remain unconfirmed.
+
+The local model trial stopped after three first responses. All failed
+review and no model answer entered the build. The comparison remains
+inconclusive. No build or test starts a local inference service.
+
+
+## 2026-12-27 — Native EMC execution and the six-route REA inventory
+
+`src/script_vm.c` now runs the context and interpreter at
+`$016E78–$0173ED`. The implementation returns at the original block
+boundaries. `src/script.c` handles all nine single-block entries found
+in the three known callback tables. The other callbacks still use the
+generated code. No local inference ran during this work.
+
+- `make check-script-vm` covered 108 VM blocks and nine native leaves in
+  46,910 steps. The 673 real callback instructions selected all 79
+  expected table slots. Unported targets used controlled returns.
+- `make check-decomp-routes check-script-routes` verified six stock and
+  native-script runs. The extended run made 6,075,422 interpreter steps
+  and 15,549 calls to ported callbacks. Only 60 slots occurred in play.
+- `make check-native FRAMES=95000` passed all 6,140,183 checks, including
+  the cursor, and all five direct RAM and framebuffer comparisons.
+- REA accepted the seven menu seeds. The [block report](decompilation-plan.md#reconcile-the-six-routes-with-rea)
+  verified 786 pseudocode files and mapped possible paths to all 159
+  observed blocks outside the provider's function ranges. Twelve
+  procedures still failed in Ghidra. PLAYER has no confirmed setup path.
+
+
+## 2026-12-27 — UNIT callbacks, object references and geometry
+
+The [UNIT group](decompilation-plan.md#native-unit-queries-and-object-helpers)
+adds 11 callback entries and shared helpers across 307 cartridge blocks.
+The REA pseudocode provided candidate functions. Cartridge instructions
+settled argument widths, saved registers, cycle counts, dispatch offsets
+and flag effects. The shadow run exposed a missed flag update at
+`$011186`, where the restore is MOVE.L. The corrected return now matches
+the generated block, including the flags from D3.
+
+- `make check-unit` matched 4,399 steps across all 307 blocks. Tests
+  include all 20 query selectors, invalid handles, ownership, the two
+  building search passes and turning through zero. The equality arm at
+  `$0111C8` has an isolated test because ordinary building tags cannot
+  satisfy its signed versus unsigned comparison.
+- Direct script execution matched all six stock traces. The 95,000-frame
+  run exercised 264 new blocks and made 8,913,154 UNIT steps. Counts for
+  those 264 entries also agreed with the shadow run.
+- `make check-native FRAMES=95000` matched all 15,053,337 comparisons.
+  Stock and native RAM and pixels were byte-identical at frames 6,000,
+  12,000, 18,000, 45,000 and 94,000.
+- A clean headless and SDL build passed unit, operand, map, EMC,
+  save-state, object, three-house and stock route tests. The shorter
+  12,000-frame native check passed 1,641,620 comparisons.
+- The REA report now emits `blocks.csv` and `callback-status.csv`.
+  Twenty callback entries implement 22 resolved slots and received
+  134,758 of 166,654 dispatches in this recording. Fifty-seven resolved
+  slots still use generated code. The next two by frequency are UNIT[8]
+  and UNIT[12]. The PLAYER table and independent timing checks remain
+  open. No local inference service was used.
+
+
+## 2026-12-27 — UNIT firing, turning and movement
+
+Ported UNIT[8] at `$0447E2`, UNIT[12] at `$0452C2` and the related
+UNIT[7] at `$044C44`. The [M9 plan](decompilation-plan.md#firing-turning-and-movement)
+records 275 new blocks including target assignment, route cost and tile
+helpers. The REA export groups projectile types 19–24. The cartridge's
+jump table gives type 22 a separate damage adjustment at `$044ADE`.
+The action tests verify that adjustment at the outgoing call.
+
+- `make check-unit` passed 11,262 checked steps at all 582 UNIT blocks.
+  The tests supply controlled responses for external world services.
+  The replays use the original services and reached 172 of the 275 new
+  blocks, including 623 successful shots and 709 successful move steps.
+- `FRAMES=95000 ./tests/native.sh` matched all 20,042,638 comparisons
+  against the generated 68000 code. RAM and pixels matched at frames
+  6,000, 12,000, 18,000, 45,000 and 94,000.
+- `make check-decomp-routes check-script-routes` passed all six routes.
+  All 436 UNIT blocks reached by the extended replay had equal direct
+  and shadow counts. The REA join verified 786 pseudocode files and
+  reported native entry points for 152,974 of 166,654 dispatches.
+- A fresh build passed the headless, SDL, operand, code map, script,
+  object, house, save-state and 12,000-frame native tests. The latter
+  passed 2,435,795 comparisons.
+
+The remaining work includes 54 resolved callback slots, the PLAYER
+table, generated callees and independent hardware timing. Projectiles
+22 and 25 and the empty-path recovery code still need gameplay traces.
+Local inference stayed off.
+
+
+## 2026-12-27 — Shared random stream and target selection
+
+The [random and target group](decompilation-plan.md#random-delays-and-target-selection)
+adds 236 native blocks across 24 REA entries. UNIT[60] and TEAM[10]
+share the delay routine. UNIT[23] uses the same three-byte random state
+as firing. UNIT[28] searches the unit and building lists, and UNIT[58]
+sets the attack target and requests turns. The dispatcher selects a ROM
+page before consulting module ranges.
+
+- `make check-unit` matched 17,647 steps across all 818 UNIT blocks.
+  The new fixtures check random state, delay, aiming, candidate lists,
+  ties, visibility, score caps and the alternate ranking path.
+- `FRAMES=95000 ./tests/native.sh` passed 20,754,448 comparisons. RAM
+  and pixels matched at frames 6,000, 12,000, 18,000, 45,000 and 94,000.
+- The six stock and native traces agreed. The extended route reached
+  179 of the 236 new blocks. Direct and shadow counts agreed at every
+  one of the 615 UNIT blocks reached in the recording. All 277 calls
+  from `$0474E8` passed 0 or 1 to the map check and took the score-one
+  path. The alternative has isolated block coverage.
+- A fresh build passed headless and SDL builds, operand, map, EMC,
+  house, object and save-state checks. Its 12,000-frame native run
+  matched all 2,490,960 comparisons. The generated cartridge source
+  and the UNIT shadow log matched the working tree byte for byte.
+
+The REA join verified 786 pseudocode files. Native implementations now
+cover 30 of 79 resolved slots and 160,535 of 166,654 recorded dispatches.
+Forty-nine slots still use generated code. UNIT[5], [32], [42] and [49]
+are next by frequency. PLAYER and independent hardware timing remain
+open. No local inference service was used.
+
+## 2026-12-27 — All resolved EMC callback slots
+
+The [gameplay group](decompilation-plan.md#orders-transport-buildings-and-teams)
+adds 49 callback entries and their shared helpers. The first four were
+UNIT[5] at `$044D7E`, [32] at `$0457C2`, [42] at `$045A9C` and [49]
+at `$045CD8`. Together they accounted for 4,717 of the 6,119 remaining
+dispatches. Orders, unit iteration, building operation, sight, transport,
+team logic and removal followed. The final groups cover deployment,
+support requests, team movement and turrets without recorded calls.
+
+The combined REA export maps the 1,255 additional gameplay blocks to
+84 bodies. The 95,000-frame recording executed 696 of the new blocks
+12,625,992 times. The implementation uses the original guest stack and
+returns at each block boundary. Actions and orders can enter the native
+EMC context setup routines. The test log counts those steps separately.
+
+- `make check-unit check-script-vm` matched 33,948 gameplay steps at
+  2,073 PCs and 205 nested VM steps. The separate interpreter and leaf
+  fixtures matched 46,910 steps. All 673 known-table instructions now
+  check registration at 76 distinct addresses across 79 slots.
+- `make check-native FRAMES=95000` matched 33,380,440 comparisons.
+  The stock and native runs had identical RAM and pixels at frames
+  6,000, 12,000, 18,000, 45,000 and 94,000. The extended route's
+  27,240,257 direct gameplay steps agreed with shadow counts at all
+  1,311 reached gameplay PCs.
+- `make check-decomp-routes check-script-routes` passed on all six
+  routes. The common audit rows and all joined CSVs matched. REA
+  verified 786 pseudocode files. Every one of 166,654 recorded
+  dispatches entered a native implementation. The 19 dormant slots
+  have targeted checks only. Some services in those checks use
+  controlled results. PLAYER[0], [6] and [11] remain unresolved.
+- A fresh source tree passed `make all check-emc check-operands
+  check-codemap check-objects check-houses check-state check-native`.
+  Its 12,000-frame check matched 4,439,015 comparisons. The generated
+  source, headless and SDL binaries and both fixture logs matched
+  byte for byte. The wider mission, resolution, map, cursor, mouse,
+  menu, jump, margin and skip-intro checks passed. The gameplay suite
+  also passed under Clang address and undefined-behaviour sanitizers.
+  Leak detection was unavailable under the tracing restrictions.
+
+The [generated service report](decompilation-plan.md#generated-services-and-next-work)
+lists 83 direct call sites and 38 remaining targets. I checked the
+operands and per-route edge counts independently against the CSV.
+The largest remaining call volume comes from division at `$049B42`.
+The map update at `$019B48` and path search at `$012AAE` are among
+the REA failures. Device timing, other cartridge subsystems and the
+Z80 driver remain open. Local inference stayed off.
+
+## 2026-12-27 — Movement, map services, object lifetime and sprites
+
+Added 1,096 gameplay blocks, bringing the registry from 2,073 to 3,169.
+The [service notes](decompilation-plan.md#shared-services) cover division,
+memory transfers, movement costs, pathfinding, visibility, terrain,
+resource search, ownership, projectiles, unit storage and sprite descriptors.
+I used the existing combined REA export, ROM and code map. Of the new
+blocks, 200 belong to five procedures where REA failed to produce
+pseudocode. The provider inventory still has 798 entries and 12 failures.
+Ollama and llama-server stayed off.
+
+- `make check-unit` covered every registered gameplay block in 387,703
+  comparisons plus 333 nested VM steps. The division tests also compared
+  three operations on 381 input pairs against independent arithmetic.
+  Clang AddressSanitizer and UndefinedBehaviorSanitizer reproduced the
+  fixture log with leak detection disabled. The generated reference
+  object was linked without instrumentation.
+- The six stock and native runs matched on all common audit rows and
+  all six CSV files. The extended replay reached 2,198 gameplay blocks,
+  including 887 of the new ones, and ran 33,712,704 gameplay steps.
+  Of those, 6,472,447 were new. The remaining 971 gameplay blocks
+  have fixture coverage only. Some tests set up rare continuations
+  directly or inject outcomes at specific service calls.
+- The 95,000-frame native check completed 39,852,887 comparisons with
+  zero mismatches. Direct and stock RAM and framebuffers matched at
+  frames 6,000, 12,000, 18,000, 45,000 and 94,000. The first terrain
+  expectation omitted 794 step calls. The verified total is 4,130.
+- A fresh tree passed the build, operand, code map, EMC, object, house,
+  state and 12,000-frame native checks with 5,446,382 comparisons.
+  Generated C, headless and SDL binaries, test binaries and fixture
+  logs matched the working build byte for byte. The unit, mission,
+  map, cursor, mouse, menu, jump, margin, skip-intro and resolution
+  checks passed.
+
+I decoded the direct call operands independently and compared all six
+route counts. The [remaining service report](decompilation-plan.md#generated-services-and-next-work)
+now lists 44 sites calling 21 generated targets. Eleven targets received
+6,173 calls from these sites during the extended replay. The new
+`extended_entry_hits` column also counts visits from other callers.
+Next implement unit sprite selection at `$01220C` and effect allocation
+at `$00AEDA`. The plan records the six selector offsets, observed case
+counts and the first-insertion return value. Interrupt timing, device
+operations, PLAYER registration and the Z80 driver remain open.
+
+## 2026-12-28 — World updates, display and input
+
+Added 3,804 checked 68000 blocks. The gameplay registry now covers
+6,973 blocks. With the 108 interpreter blocks and nine leaves, the
+total moved from 3,286 to 7,090 of 11,951 mapped blocks (27.5% to
+59.3%). The generated reference still supplies 4,861 blocks. The
+[plan](decompilation-plan.md#world-updates-and-vblank) records the
+routine addresses, tests and remaining work. I used the supplied ROM,
+the code map and the combined REA export. The hash check covered 786
+pseudocode files. Twelve procedures had failed to export. For example,
+the eight blocks of the effect allocator at `$00AEDA` required the
+instructions and live call edges. Local inference stayed off.
+
+The work began with unit sprite selection and the shared animation
+pool. It reached sprite lists, transfers, map drawing, impacts, damage,
+construction, production, all four world updates and the eight observed
+VBlank handlers. The native 68000 side loads the sound program and
+submits commands. The Z80 side still executes the original driver.
+The faithful cursor yields at every original block. Modern scrolling
+stays optional. Recorded mouse events exposed a gap in the audit
+when they enabled modern scrolling during playback. The audit now
+retains the input and always selects the faithful implementation.
+
+**Verification**
+
+- The gameplay suite covered every registered block in 949,410 steps
+  plus 2,449 nested script steps. The script suite checked 46,910
+  steps. Some rare branches were reached with prepared registers and
+  some callers used controlled service results. These checks establish
+  agreement with the generated code for the tested inputs.
+- The [checker](natives.md#the-checker) compares the union of RAM pages
+  touched by either pass. The unconditional 64 KiB mode reproduced both
+  gameplay and script logs byte for byte. Device effects run once. The checker caught
+  deliberate differences in bus order, address, value, width, mask,
+  cycle, RAM, SR and the diagnostic at `$004804`.
+- The 95,000-frame replay completed 501,129,017 native comparisons with
+  zero mismatches. This includes 343,204,430 frame polls at `$000FDA`.
+  Generated code handled the remaining 9,142,363 steps. Stock and direct
+  runs matched RAM and framebuffers at frames 6,000, 12,000, 18,000,
+  45,000 and 94,000.
+- All six fixed routes reproduced the baseline transition and Z80
+  counts. The 14 shorter recordings added 571 distinct PCs and three
+  script slots. All 589,193,659 checks and 42 RAM and picture pairs
+  matched. Together they reach 4,839 tested native blocks and 3,317
+  generated blocks. Sixteen known slots and 2,251 native blocks have
+  fixture coverage only.
+- A fresh source tree passed the build, operand, code map, EMC,
+  object, house, state and 12,000-frame native tests. The last checked
+  54,645,987 steps. Generated C, headless, SDL, audit and test binaries,
+  both fixture logs and all 12 route audits were byte-identical.
+  Clang AddressSanitizer and UndefinedBehaviorSanitizer reproduced the
+  gameplay log with leak checks off and the generated reference object
+  uninstrumented.
+- The mission, map, resolution, cursor, mouse, menu, jump, margins and
+  intro checks passed. The optional Starport pointer checks in
+  `tests/buildmenu.sh` skipped the absent `data/states/starport.state`.
+  The house fixtures tested shipment success, allocation failure and
+  retries separately.
+
+The [reports](decompilation-plan.md#generated-services-and-next-work)
+show zero remaining direct calls from checked blocks to generated
+targets, down from 44 sites and 21 targets. I also decoded the call
+operands from ROM bytes and compared counts with the raw edges.
+The new indirect report identifies nine sites unseen across the
+combined runs. No observed non-return edge from checked code reached
+a generated block. Calls in the opposite direction remain common.
+
+Next use the [mission loop evidence](decompilation-plan.md#main-loop-evidence)
+to migrate the clock and input handlers. The interface, mission
+transitions, PLAYER registration, Z80 and independent hardware timing
+remain substantial work.
+
+## 2026-12-28 — M9, from a staged controller byte to a mission order
+
+The first 841 new blocks take the gameplay registry from 6,973 to
+7,814. The 117 script entries bring the working total to 7,931 of
+11,951 mapped blocks (66.4%). I used the combined REA export and
+the European ROM, with both local inference servers off.
+
+| Module | Entry points | New blocks | Behaviour checked |
+|---|---|---:|---|
+| [Frame and input](../src/mission_input.c) | `004664`, `004C88–004E28` | 43 | Frame wait, signed wrap, protected button transfer, cursor modes, all 256 button combinations |
+| [Orders](../src/player_orders.c) | `00E260`, `027382`, `048D24` | 104 | Target commands, alternate spice tile, placement, reinforcement, missile and repair links |
+| [Panel graphics](../src/hud_sprite.c) | `0096AC–0099A6`, `009B80–009CF0` | 73 | Portrait cache, deferred transfer and pixel checks for four-tile bars |
+| [Selected object](../src/hud_status.c) | `012144`, `0294BE` | 148 | Inherited queues after capture, factory state, timer, power, storage, health and shipment progress |
+| [Placement feedback](../src/order_feedback.c) | `004590`, `004B24`, `00A74E`, `0293C4` | 38 | Terrain, marker lifetime, inventory changes and campaign-dependent levels |
+| [Building menu](../src/building_menu.c) | `028D7A–0293BC` | 144 | Placement bounds, stable sorting of 18 choices, repair, cancel, upgrade and production |
+| [Commands](../src/mission_command.c) | `027B4C` | 291 | Button dispatch, object selection, MCV deployment, palace targeting and cursor refresh |
+
+At `$004672` the signed condition after the word subtraction matters.
+From `$7FFF` to `$8000` D0 becomes `$10001`, while the elapsed word is
+one. The HUD jump through `$009786` required the cartridge table and
+individual cases. [The command fixture](../tests/test_mission_command.c)
+runs a staged move through `$004C88`, `$00E260`, `$027B4C` and the
+subsequent panel refresh. It also checks the MCV cell after both
+successful and rejected placement. Separate tests force menu results
+and enter dormant continuations, including the friendly target branch
+normally excluded at `$027F58`.
+
+At this checkpoint `make check-unit` compared 1,100,071 gameplay and
+2,617 nested VM steps. The 95,000-frame check compared 505,102,725
+calls with zero mismatches and clean invariants. The menu picker at
+`$0287D8` was the only remaining direct generated callee reached from
+checked code in this recording (six visits). The Start and Starport
+screens used other calls that this route did not reach.
+
+## 2026-12-28 — M9, credits, loader and mission loop
+
+The next 720 blocks brought the working total to 8,651/11,951.
+`make check-unit` covered 8,534 gameplay blocks in 1,262,817 steps
+plus 2,617 nested interpreter steps. The extended shadow run checked
+508,115,406 calls with clean invariants and no mismatches.
+
+- [Formatting](../src/format_text.c) and [stream operations](../src/format_io.c)
+  account for 266 blocks. The conversion code at `$04935C` handles long
+  arguments, field widths, precision, signs and padding. The cartridge
+  reports an unsupported floating-point conversion and resets. Tests
+  follow the diagnostic through the reset jump. The failed REA body
+  at `$049A8C` sends CR before LF through the PUTC trap at `$0047E6`.
+  The trap comparison includes the ordered event and its fall-through.
+- [Credits](../src/credits.c) covers 83 blocks. Its signed rate uses the
+  low word of the difference. The published value, fractional counter
+  and displayed glyphs can differ by one. The tests compare actual DMA
+  source and destination addresses and skip an unchanged prefix.
+- [Resource lookup](../src/resource.c) covers 63 blocks including the
+  failed exports at `$0046D8` and `$004A6C`. Tests read all 37 directory
+  entries and load four script descriptors. The PLAYER fixture explicitly
+  supplies a null callback table. The three registrations at `$016BEA`,
+  `$016C24` and `$016C42` are UNIT, TEAM and BUILD. The cartridge files
+  lack TEXT, so an odd-sized RAM chunk and direct continuations exercise
+  that case. The dot at `$0126C6` is string data used by `$0126E6`.
+- [Display setup](../src/video_setup.c) and [fades](../src/palette.c)
+  cover 132 blocks. The CRAM writer at `$0044C0` takes three words and
+  an unpadded pointer. Tests compare ordered video writes and deliver
+  a level-six interrupt at the frame and transfer waits.
+- [Startup](../src/mission_start.c), the [main loop](../src/mission_loop.c)
+  and [outcomes](../src/mission_result.c) cover 176 blocks. The tests
+  exercise all 16 condition masks over 128 combinations of counts,
+  stage, displayed credits and timer. They check the score and statistics
+  arguments for a win, two losses and final completion. A six-frame test
+  reaches the return at `$0126BE`. The fixed recordings did not reach it.
+  House, scenario and result screens have controlled returns in these
+  tests. The extended replay uses the original calls throughout.
+
+The extended trace reached 48,019 frame-clock and controller calls.
+Each of the four update phases ran 12,002 times. This moved the port
+boundary to scenario loading, mission presentation and the modal
+screens. At this checkpoint 22 direct sites called 15 generated targets,
+10 of them reached in the extended run.
+
+## 2026-12-28 — M9, reset through campaign display
+
+The next 532 blocks brought the total to 9,183/11,951, including
+9,066 gameplay and hardware blocks. The focused suite compared
+4,342,178 gameplay and 2,617 nested VM steps. The 95,000-frame
+shadow run compared 509,492,595 calls with zero mismatches and
+clean invariants. The remaining 2,768 generated blocks accounted
+for 778,785 steps on that route.
+
+- [Boot](../src/boot.c) covers 92 blocks. The test starts from the
+  cartridge vectors, sums 524,032 words to `$5E34`, initializes the
+  video and sound drivers and reaches `$00931C`. Three sweeps of
+  22 positions at three frames each plus two transfer waits require
+  200 interrupts in this fixture. Separate entries exercise the
+  bad-sum trap and verify every character on the region warning.
+  The font spans `$001ED6–$002635`. Apparent blocks within the font
+  remain outside the native registry.
+- [Screen assets](../src/screen_assets.c) and [result screens](../src/result_screen.c)
+  cover 96 blocks. The high byte of a map pointer indexes the plane
+  and window tables. All 15 entries use the cartridge data. A positive
+  span length exercises the uncompressed path. The two result loops
+  poll the pad and cycle through all four animation frames before a
+  button dismisses the screen. Both restore the old VBlank handler.
+- [Map drawing](../src/territory_draw.c), [moving pieces](../src/territory_motion.c)
+  and [mission entry](../src/territory_enter.c) share loops at
+  `$02572C`, `$0257B0` and `$026338`. The 208 blocks in this group
+  include six for a three-argument [sound command](../src/sound_bus.c).
+  The zoom sampler uses ADD.W for its fifth step and ADD.L for the
+  other seven. At half scale the first eight nibbles are `00112223`.
+  A targeted case exposed that `$024A72` preserves the high half of D7.
+  The [map tests](../tests/test_territory_draw.c) drive the full-slot
+  retry with VBlank and cover owned and unowned destinations including
+  the final-stage branch at `$02616C`.
+- [Briefing display](../src/briefing.c) covers 136 blocks. Tests run
+  the initial and repeat paths for each house, check animation uploads,
+  text layout, both choices, slides and colour fades. At this checkpoint
+  the focused setup tests check all three arguments at `$01F9D6` and
+  supply the return. Fixed replays run the complete presentation.
+
+## 2026-12-28 — M9, failed portrait procedure and campaign flow
+
+Reopened the supplied image as raw 68000 in REA with the SHA-256
+recorded by the survey. This REA version rejected the earlier session
+bundle, so the live probes used the ROM directly. The combined export
+remains the inventory used by the report. The fresh dossier for
+`$01F622` returned 264 instructions in three ranges with the same
+input-varnode error and no pseudocode. REA decoded computed jumps at
+`$01F76C` and `$01FA70` with no direct destinations. The ROM word
+tables resolve five selectors into three targets at the former and
+six selectors into six targets at the latter. The presentation paths
+cover 48 blocks outside REA ranges, 42 of them seen in the six audits.
+
+- [Portrait timing](../src/portrait.c) adds 108 blocks including the
+  frame-count accessor, signed frame progression, pending eye state
+  and separate deadlines. [Tests](../tests/test_portrait.c) cover 256
+  combinations of pose, house and seed, as well as equality at a
+  deadline. All 333 mapped blocks in the twelve failed exports now
+  have targeted native coverage. The REA failures remain in the index.
+- [Dialogue](../src/dialogue.c) and [campaign text](../src/campaign_text.c)
+  add 78 and 84 blocks. The setup test now follows `$01F9D6` through
+  to return, once by timeout and once by controller. It tests CR,
+  word wrap and punctuation separately. The campaign test follows
+  the cartridge message pointers for all three houses, including the
+  advice page, and both outcome messages.
+- [House choice](../src/house_picker.c) adds 69 blocks. The selection
+  moves 88 pixels in 22 ticks. The crest order maps to houses 1, 2, 0.
+  Tests include a refused selection followed by acceptance.
+- [Mission exit](../src/mission_exit.c) adds 75 blocks. The unit scan
+  visits all 102 slots, then the world advances for 180 frames. Tests
+  compare the 73-slot stage-seven building check and its opponent
+  fallback for every pair of houses plus out-of-range selectors.
+
+At 9,597/11,951 blocks the targeted suite compared 7,518,697 gameplay
+steps and 2,617 nested VM steps. The extended run checked 509,964,419
+calls with zero mismatches and clean invariants. The 2,354 remaining
+generated blocks accounted for 306,961 steps on that route.
+
+### Dec 28 — scenario files, transition and campaign ending
+
+The supplied ROM directory at `$052C2C` contains 27 SCEN files. The
+`.INI` suffix hides a binary stream. The high byte of each tag selects
+an entry in the signed table at `$016216`. The low byte selects a field
+or slot. The header reader has another signed table at `$01643E`. The
+[scenario reader](../src/scenario.c) covers all 192 blocks through
+`$016A5C`, including the two structure layouts and scheduled arrivals.
+The [map loader](../src/scenario_map.c) adds 56 blocks. Six directory
+entries have bit 31 set, selecting a centered 32-square map. The rest
+copy 4,096 tiles. The [roster](../src/scenario_roster.c) adds 58 and
+[scenario entry](../src/scenario_enter.c) adds 90.
+
+- [Scenario tests](../tests/test_scenario.c) run all three houses
+  through nine missions each with the actual descriptors and pools.
+  They take the first Atreides briefing with controller input, skip
+  the briefing call on the other 26 and check the stack, load depth,
+  map ID, player record, credits, initial objects and return to mode 4.
+  The last missions use shared maps. Deducing the ID from the house
+  and mission alone would have selected the wrong terrain.
+- [Map tests](../tests/test_scenario_map.c) check every source byte,
+  the border, tile remapping, camera bounds and 4,096 cleared plane
+  words. [Roster tests](../tests/test_scenario_roster.c) cover a full
+  team pool, duplicate allocation, compaction and list reconstruction.
+- The 95,000-frame check matched 510,070,205 calls after these 396
+  blocks. It caught a flag left by a byte move before MOVEA and the
+  fallthrough after the last row of the construction yard redraw.
+- The [campaign ending](../src/campaign_end.c) adds another 75 blocks.
+  A mission number above nine now reaches the credits, wraps the
+  text, accepts input after the first pass and reaches reset. A separate
+  fixture checks centering with embedded palette changes.
+
+At 10,068/11,951 blocks the targeted suite compared 16,412,006
+gameplay steps and 22,799 nested VM steps. The remaining 1,883 blocks
+accounted for 201,163 extended steps, 174,424 in `$008462` alone.
+
+### Dec 28 — construction panel, score and title
+
+- [Panel sprites](../src/catalog_sprites.c), [labels](../src/catalog_detail.c),
+  [pictures](../src/catalog.c) and [control](../src/catalog_input.c)
+  add 279 blocks. The selector walks 384 bytes per pulse. The
+  [tests](../tests/test_catalog.c) check both grids, the actual sprite
+  coordinates, button rejection, palette pulse and restoration of
+  the VBlank hook. Direction nibble 14 jumps to a NOP at `$00849A`
+  outside the block map. The fixture verifies the target and opcode
+  and stops there. No additional block is credited. The 95,000-frame
+  replay matched 510,260,822 calls. Generated visits fell to 10,558.
+- [Mission statistics](../src/mission_stats.c) adds 132 blocks.
+  [Tests](../tests/test_mission_stats.c) check PAL and NTSC times,
+  16-bit quotient overflow, scaling up to 65,535, the bar remainder,
+  the final rank, and 897 VDP longword reads for a 1,792-word transfer.
+  The extended replay matched 510,267,523 calls.
+- [Title video](../src/title_video.c), [sprites](../src/title_menu.c)
+  and [startup](../src/title.c) add 319 blocks. The [boot fixture](../tests/test_boot.c)
+  now follows reset through Start Game into the mission loop.
+  [Title tests](../tests/test_title.c) exercise all three sequences,
+  the six skip points, navigation, direct return and the 900-poll idle
+  path. The dispatcher fixture supplies options and tutorial returns.
+  A replay caught a mistaken immediate in the sprite list reads.
+
+At 10,798/11,951 the targeted suite compared 20,799,587 gameplay
+steps and 22,799 nested VM steps. All 510,271,380 steps on the extended
+route now pass through tested native blocks with zero mismatches.
+The mission route and all three house routes also have zero generated
+visits. The menu still used 187 distinct generated blocks for 404,788
+steps. Another 966 generated blocks were outside all six routes.
+
+### December 28 — tutorial and Starport
+
+- [Tutorial scripts](../src/tutorial.c) and [overlays](../src/tutorial_sprite.c)
+  add 204 blocks. [Tests](../tests/test_tutorial.c) follow all six
+  programs, interrupt the first with Start, check 26 command targets,
+  and decode an odd-address packet with repeats, literals and skipped
+  rows. The 50,000-frame menu replay matched 342,413,900 calls. That
+  closes the last 187 generated blocks visited on the six fixed routes.
+  The native route audit now requires every 68000 step to be accounted for.
+- [Starport](../src/starport.c) and [orders](../src/starport_order.c)
+  add 261 blocks including shared catalog navigation, previews and text.
+  [Tests](../tests/test_catalog.c) check the expiry of the price cache,
+  zero versus negative supply, command enablement, and buying the last
+  tank. The complete input path spends 321 of 1,000 credits and queues
+  one delivery. As at $849A, the ROM has a NOP at $91A4 for an
+  impossible directional combination, outside the block map.
+
+At 11,263/11,951, the targeted suite matched 22,358,652 gameplay and
+22,802 nested VM steps. The 688 generated blocks are outside the fixed
+routes. Four direct calls still lead to the options and resume menus.
+
+### December 28 — options, campaign selection and dormant code
+
+The final 631 additions bring the registry to 11,777 gameplay blocks,
+108 interpreter blocks and nine script leaves. The total rose by 4,804
+this session, from 7,090 to 11,894 of the same 11,951 mapped starts.
+
+- [Options](../src/options.c), the [cursor](../src/options_cursor.c),
+  [dialogs](../src/options_dialog.c) and [resume](../src/campaign_resume.c)
+  add 547 blocks. The [fixtures](../tests/test_options.c) use controller
+  input on the title and mission menus, check both confirmation
+  choices, cycle colours and enter the first campaign selection through
+  the on-screen keyboard. The directory at `$08811C` has 24 entries
+  selecting a house and a mission between two and nine. Tests also
+  check five other entries and the null terminator. No direct JSR or
+  BSR sites in the checked registry still call a generated target.
+- [Script queries](../src/script_queries.c) add 57 blocks. Tests include
+  the signed arguments to the message formatter at `$011014`, occupancy
+  checks, sound requests and conversion between object references.
+  These direct entries give no evidence of a live PLAYER table.
+- [Video continuations](../src/video_fragments.c) add 27 blocks. The
+  [fixtures](../tests/test_video_fragments.c) prepare the saved status,
+  registers and transfer arguments of partial routines. `$005000` falls
+  inside the immediate bit test at `$004FFE`. The tests start the valid
+  continuation at `$005008`. Keep the missing prologues on the map
+  review list.
+
+The [ROM audit](../tools/decomp_data.py) records evidence for each
+untranslated label. There are 27 in strings, 13 in tile data, six
+in sprite descriptors, five in other records, three in pointers,
+two in palettes and one in an instruction operand. All 57 remain
+outside REA bodies. None ran on any of the 20 inputs. The six MOVEP
+stubs decode two line endings, three building fields and one tile row.
+The reference keeps the original map. `untranslated.csv` retains every
+label and visit count so new evidence can contradict a classification.
+
+### December 28 — campaign tests and separate 68000 build
+
+Removed the shortcut around the briefing on 26 missions. All 27 now
+take controller input through the first page, the optional advice page
+and acceptance. Each page pointer must match the current house and
+stage. The [scenario suite](../tests/test_scenario.c) checks the world
+the loader creates. The full unit suite compares 36,007,560 gameplay
+and 22,802 nested script steps. The VM suite adds 46,910 comparisons.
+
+`make check-campaign` loads each mission twice, then sets the counts,
+displayed credits and clock inputs for the two outcomes. The initial
+test spent all 180 exit ticks in one update because the previous frame
+still preceded the briefing. Calling the original frame clock before
+the check consumes that elapsed time. Each sequence now runs 180 world
+updates, displays the result and debriefing, checks the statistics
+arguments and takes controller input. Re-entering the request check
+at `$0125CA` verifies all 27 retries and 24 next missions against
+the directory and map table. The three last victories reach credits
+and reset. The 134,005,747 gameplay and 1,295,486 script steps matched.
+These are controlled transitions. Full playthroughs still need recording.
+
+`make check-native-only` built in a clean directory with no generated
+68000 bodies. The [index generator](../tools/recomp.py) emits just the
+ordered addresses and count. The dispatcher refuses a missing native
+implementation. The linked audit contained no `blk_*`, `BLOCK_FN` or
+`native_verify` symbols. All 1,058,927,366 steps on the six fixed
+routes ran in C, with the original edge and Z80 counts. The ordinary
+build still links the generated reference. The ROM provides data and
+the Z80 program in both builds.
+
+- The 95,000-frame run matched 510,271,380 per-step comparisons and
+  five RAM and image pairs. The menu had 342,413,900 native steps.
+- Fourteen recordings covered 118,745 frames and 624,612,340 checked
+  steps. All 42 paired RAM and image samples matched. The separate
+  executable also passed all 14 comparisons against stock.
+- The combined REA report verified 786 pseudocode files and retained
+  the 12 failed entries. All 8,156 observed PCs have checked native
+  implementations. The other 3,738 checked PCs have targeted tests
+  only. The combined traces miss six register sites, ten table sites
+  and 16 known EMC slots. PLAYER remains unresolved.
+- The general regression suite passed, with the optional Starport
+  mouse test skipped because `data/states/starport.state` is absent.
+  The catalog tests exercised ordering with the controller. Both
+  local inference servers stayed off.
+
+### December 28 — save compatibility and final checks
+
+The [save exchange](../tests/check_native_state.py) found two differing
+bytes in the 141,424-byte state at frame 5,000. Both sat between the
+bank word and the first int of the Z80 bus record. Making that padding
+an explicit zero word in [hal_z80.c](../src/hal_z80.c) preserves the
+existing version 2 offsets. `make check-native-state` now matches every
+byte. Each build reloaded the other's state and agreed with uninterrupted
+RAM and pixels at frames 5,001 and 5,600. The resumed transition and
+Z80 audits also agreed. Both builds reloaded pre-fix states with the
+old padding and reproduced the same two checkpoints.
+
+The clean build reproduced all 18 route audits. The full-RAM checker
+matched the normal unit log. Clang AddressSanitizer and
+UndefinedBehaviorSanitizer runs of the native modules and both fixture
+suites matched the normal logs. LeakSanitizer could not inspect threads
+in this sandbox, so leak detection was disabled for those checks.
+
+### December 28 — 68000 entry and data review
+
+The new [seeds](../data/rea-static.tsv) follow the ROM disassembly and
+the REA Ghidra session. Concatenate the replay, menu and static TSVs
+in that order as `REA_GHIDRA_SEED_FILE` for the raw m68k export.
+[The report](../tools/decomp_report.py) checked 862 pseudocode files.
+The same 12 exports failed, with all 333 of their mapped blocks
+covered by C tests. All 845 primary procedure starts have C entries.
+One provider entry is the initial vector pair. Another 28 fall in a
+duplicate beginning with vectors at `$029AB0`. The vectors match, the
+headers have 16 differences and the 16,348 bytes starting at reset
+match exactly. No direct target or recording enters the copy.
+`rea-entries.csv` links it to the original without redirecting execution.
+
+From 11,894 checked blocks we added 20, 132, 252 and 144 in four stages.
+The entry review restores the radar and sprite tests at `$004EF2` and
+`$004FF2`, row redraw at `$007C88`, fill at `$01FFE8`, menu NOPs and
+sound adapters. It also covers arithmetic, diagnostic code, the alternate
+map path, a two-choice panel and the action names at `$0130B0`.
+Both case-insensitive comparisons matched all 65,536 byte pairs. The
+counted one handles embedded zeroes and restores D3 with MOVE.L, which
+sets the flags. The other uses MOVEM.L. Alternate edge drawing matched
+ordered port writes in both axes and across column wrap.
+
+Only `$004F00` and `$007E04` changed among the retained reference
+bodies, both split at new boundaries. We removed 57 speculative labels
+and kept four scheduler checkpoints. The removed labels have ROM
+evidence in `excluded.csv`. A reference to an exclusion fails discovery.
+The map now has 42,838 instructions and 12,442 blocks, with no overlaps,
+unimplemented instructions or generated-only blocks. This is a map count.
+Unobserved inputs and indirect values can still expose new code.
+
+`make all check-codemap check-unit check-script-vm check-decomp-routes
+check-native-only check-decomp-report check-native-state check-campaign
+check-decomp-shadow check-native-recordings` passed. The unit suite
+checked 37,229,032 steps plus 22,802 nested VM steps. The script suite
+checked 46,910. All 27 pairs of controlled mission outcomes matched in
+135,301,233 steps. The six fixed routes and 14 recordings retained all
+8,156 live blocks, 63 script slots and all 42 recording sample pairs.
+The latter checked 624,612,340 steps. Both save directions passed.
+Targeted tests alone account for 4,286 blocks. Ten register sites and
+ten table sites have no live target in those runs.
+
+### December 28 — build from extracted cartridge parts
+
+The [asset build](assets.md) parses all 37 named resources, the 15
+scene entries at `$0C7C18`, animated maps, palette and font sources
+and 357 sprite pairs. The two direct sprite DMA arms provide sizes
+for 39 sheets. In total 53 indexed sheets and nine full palettes
+can be replaced. The generated catalog links plane cells to sheets.
+The title needs the width selected at `$017496` and the palette
+loaded at `$01750A`. Separate previews show both 128-column planes.
+
+The first LCW check incorrectly assumed decoded length and DMA length
+were equal. Four short pattern chunks leave previous bytes in scratch
+RAM. Eight result maps decode 512 bytes beyond the transfer. Accounting
+for both reproduced 984,960 bytes of isolated VRAM and CRAM across
+the 15 screens. A local build without a roms directory regenerated
+identical C, compiled both frontends and ran for 2,250 frames.
+
+`make check-assets` passed 71 LCW round trips, all sheet and palette
+imports, 15 original and 15 synthetic scene loads and three title
+boots. It also rejects damaged parts and invalid art. Unchanged parts
+rebuild the exact 1 MiB cartridge. The first manifest retains 800,774
+bytes in opaque ranges including code and data. Edited graphics can
+change timing. The image still uses cartridge offsets.
+
+### December 28 — C sound driver and standalone build
+
+[The two programs](sound-driver.md) share address zero in Z80 RAM.
+The 38-byte initial clear and the 6,282-byte driver account for 25
+and 2,551 instruction addresses. A static walk following only the
+initial instructions would miss the register swap at `$02B8` and the
+second NOP at `$02C5`. The driver rewrites two branches, two returns
+and two IX offsets. The data complement in the main upload is 555
+bytes in 20 ranges. The 68000 still transfers the original bytes.
+
+The new C implementation keeps a continuation per instruction. It
+preserves the reference timing and refresh behaviour, even in waits.
+The 24 command comparisons in [commands.h](../src/driver/commands.h)
+retain the original selector order. The bank path clocks nine bits
+and checks the hold line between bursts of six bytes. A comparison
+runs the reference once and reuses its read results. It compares
+ordered data accesses and CPU state without a second hardware write.
+The standalone build drops the decoder and the generated 68000
+functions. It shares interrupt delivery and the rest of the HAL.
+
+`make all check-port` passed. The driver tests covered 660,992 cases,
+a complete RAM clear, queue wrap and 63 bank transfers including hold
+and release. Six routes checked 1,323,776,008 steps and 1,188,895,319
+bus accesses. They visited seven boot and 2,141 main addresses.
+The 6,300-frame run produced identical checksums for 11,181,260 YM
+and 5,590,630 PSG sample values. The frame 6,200 states matched.
+All 14 recordings and both directions of the frame 5,000 save exchange
+passed in the standalone audit. A fresh build from extracted parts
+alone ran 3,350 frames with no ROM directory, generated 68000 bodies
+or Z80 decoder object. The actual hardware timing remains unverified.
+
+### December 28 — campaign and mission artwork
+
+The three portrait records use house order Harkonnen, Atreides and
+Ordos. The menu displays them in a different order. Reconstructed
+portraits preserve the original frame offsets, including five frames
+each for eyes and mouth. The campaign territory template has two
+overlapping cells. A spare row keeps their earlier source patterns
+editable. All 855,864 bytes of portrait patterns, positions, animation
+frames and the two-plane territory outputs matched the guest across
+three houses and nine stages, both before and after synthetic edits.
+
+The loader at `$00A41E` uses 25 compressed and eleven raw banks.
+The first pattern of 181 sprite descriptors belongs to these 36 banks.
+The extractor uses VRAM pattern numbers to avoid treating an offset
+inside decompressed data as another stream. The catalog also tracks
+the HUD icons, direct transfers, cursors, four frigate frames and the
+separate tank hull and turret layers. All 283 nonempty sprite sources
+now have a sheet. The mission fixture matched 176,235 bytes from the
+guest, including the 27 terrain grids and both HUD slots. The scenario
+map indices refer to only 24 distinct grids.
+
+REA's `$008302` preview and the `$009054` Starport entry share 12×7
+tile maps with 16-color palettes. The Infantry and Refinery transfers
+differ from their decoded lengths. The importer relocates a changed
+record and updates every alias. In particular six selectors point to
+one Starport picture. An unchanged card preserves the original byte
+stream. Tests matched 196,560 bytes across 63 guest loads per build.
+
+`make check-assets` passed with 174 sheets, 33 cards, 11 palettes,
+four strips and 142 LCW streams. The manifest contains 649 parts with
+559,010 bytes still grouped in retained ranges including program code.
+`make preview-art ART=art` writes a second, local catalog without
+altering the extracted source.
+
+### December 28 — indirect calls and a live mission retry
+
+The [selector check](../tests/check_indirect.py) stepped 537 choices at
+all 52 indexed jumps and 138 register selectors. It compares the
+outgoing PC, machine state, cycles and bus operations against the stock
+block. The latter set comprises 104 registered EMC callbacks, five DMA
+commands, three footprint callbacks and 26 title commands. The EMC
+registrations at `$016C0E`, `$016C2C` and `$016C4A` cover 88 different
+native entries. The scripts request 79 slots. PLAYER indices 0, 6 and
+11 still have no known registration.
+
+The [edge review](../tools/indirect.py) separates possible destinations,
+actual fixture visits and replay observations. Of 507 candidates,
+452 have selector checks, 486 have fixture visits and 300 appear in
+gameplay. Every candidate has at least one test. The price fixture
+distinguishes the two division continuations at the 16-bit quotient
+limit. There are no unexplained observations. Four RAM calls remain
+open, three through `$FFE012` and one through `$FFE422`. Ten register
+sites and ten indexed sites have no live visit in these runs.
+
+`make check-retry` repeated the 552 events in the first Atreides
+recording and added 34 short B presses from frame 95,040. It won the
+first mission, lost the second and reloaded the second. The normal
+return through `$0126BE` did not execute. The request at `$FFC19C`
+stayed inside the mission loop. The three scenario starts at
+`$0264F4` needed no forced counters. Ten RAM and picture pairs plus
+a frame 95,000 save matched across the stock, checked and standalone
+runs. The 105,000 frames checked 556,127,247 main CPU steps,
+757,805,577 driver steps and 675,058,780 ordered driver accesses.
+
+This added 26 live blocks. The combined REA report with `--retry`
+now covers 8,182 blocks and 63 resolved callback slots in 21 runs.
+All 161 live starts outside REA bodies have paths. Of the 12,442 mapped
+native blocks, 4,232 gameplay blocks and 28 script blocks still have
+only targeted tests. The final `make check-indirect check-campaign`
+passed 37,229,048 gameplay steps, 22,802 nested VM steps, 46,910 script
+steps and 135,301,233 steps for the 27 controlled wins and 27 losses.
+The six fixed routes, both save directions and 14 recordings passed
+again with both processors in C.
+
+### December 28 — source artwork and builds from parts
+
+[The battlefield reader](../tools/battlefield.py) unpacks all 360
+4×4 cells from `$04ADE8`. They use all 922 terrain patterns.
+The catalog locates a clicked tile on its source sheet and counts
+cell references. It renders 16 structure layouts and 27 source grids.
+The guest comparison matched 45,921 bytes across the cells, 129
+construction frames and both pattern cycles. Five score planes and the
+seven score chunks matched 108,032 bytes including a short final DMA.
+
+[Training](../tools/tutorial_art.py) uses 17 delta streams for nine
+scenes. Frame commands update the previous plane. The test drains
+`$00082E` before the next command can alter the source. The 319 plane
+updates, six overlay frames and 45 title sprites matched 831,283 bytes.
+The interface tests include all 491 sprite records, their 992 pieces,
+cursor, buttons, footprint and caption patterns. The combined check
+matched 12,896 bytes for stock and edited input.
+
+At reset, `$001864` loads 49 patterns, the plane at `$001D2A` and the
+palette at `$001DA4`. The 31 colors at `$0018D6` supply 21 sliding
+windows of 11 entries each. The first test read CRAM one frame early.
+Reading after VBlank matched 13,856 bytes including all 64 uploads
+over 200 frames on both the original and a relocated replacement.
+
+[Game data](../tools/game_data.py) now identifies six house records,
+the team and movement initials, 14 actions, menu strings and their
+directories, the credits stream, terrain classes, displacement tables,
+footprint samples and ten zoom sequences. The `$0256AA` animation
+consumes the first 17 records of each 21-record series. Tests passed
+all 210 records through `$024AEE`, including the short add after
+sample five, and checked all ten final positions. They matched
+1,777,512 bytes. The following 296 bytes have a different stride.
+
+The [whole-picture importer](../tools/background_art.py) repacks
+the house-selection background from a single indexed 512×224 PNG.
+It preserves priority and reuses mirrored patterns. Tests cover the
+768-pattern limit, mixed banks and conflicting overrides. A solid
+test image covered 71,312 of 71,680 pixels in the standalone build at
+frame 2,740. The cursor remained visible. No synthetic art is enabled
+in the stock build.
+
+`make check-assets` passed with 203 sheets, 33 cards, 25 map lists,
+22 full palettes, seven shorter color tables and 206 compressed
+streams. The 1,789 parts include 209 spans of 68000 instructions
+(142,530 bytes), 39 offset tables, the two Z80 programs and eight
+opaque driver ranges (224,224 bytes). A further 12,445 bytes have no
+classification. These numbers do not measure completeness of the art.
+
+`make check-asset-build` copied just the manifest, its parts and a
+verified list of 12,442 entry addresses into two clean builds. Both
+built the SDL and headless programs. The standalone copy omitted the
+Z80 decoder and trace tool and generated no 68000 bodies or code map.
+Each ran 3,350 frames. RAM and pictures matched at 400, 2,200, 2,740
+and 3,349 along with the save at 3,200. The port still reads a cartridge
+image, reconstructed locally from these parts and any art overrides.
+
+### December 28 — cartridge reads in the standalone port
+
+`make check-asset-reads` passed 15,000 frames of the first Atreides
+recording. Excluding 1,048,064 checksum bytes at `$00293C`, the bus
+reported 264,585 distinct bytes, 2,177 in retained ranges. The
+five reads at `$049EB6` through `$049EBE` fell inside mapped code
+at `$016BA4`. The caller at `$016CB0` passes `$016B9B` to the
+localized filename routine. Its 14-byte copy extends past the
+terminator and into the next function. Those bytes are beyond the
+filename. Keep them in the exact build. The normal HAL object was
+byte-identical with the optional instrumentation compiled out.
+
+### December 28 — harvester art, terrain and on-map gauges
+
+The REA export for `$009678` showed the pointer table and the incoming
+Z flag. The callers at `$012386` and `$043B90` establish three word
+arguments for the effect handle, heading and phase. The table at
+`$0641E6` has three rows of eight pointers. Only the first heading
+appears in slots 223–225. The other 21 records bring the total to
+512 records with 1,013 pieces. Body slots 248–250 use the octant
+flips at `$06C660`. The catalog combines the two editable sources
+in 24 poses per house. Both override paths round-trip and reject
+duplicate low-level overrides.
+
+The signed lookup at `$005818` has one entry per battlefield cell.
+`$0057E6` tests the overlay separately for class 13. Ground classes 8
+and 9 permit harvesting. Together with the sprite records, pointers,
+eight palette selectors, eight offset pairs and mission resource names,
+this identifies 828 more bytes. The partition has 1,810 parts and
+11,617 bytes in retained ranges. The 15,000-frame read audit still
+sees the five code bytes after MESSAGE. Unclassified reads fell from
+2,177 to 1,633 distinct bytes. These results refine existing native
+routines and data boundaries. The mapped entry count is unchanged.
+
+`make check-assets` compared all 2,304 phase, heading and house
+selections and 720 ground and overlay results with guest execution.
+The clean builds from parts, unit tests, object predictions and
+margin checks passed. The unchanged art override rebuilt byte for byte.
+
+`make check-unit-bars` ran 16,501 frames per variant at 320×224 and
+400×224. Stock, default and overlay runs agreed on seven RAM samples
+and the save at 14,510 per size. Default screenshots matched stock.
+The optional gauges use visible body pieces, allowing two pixels for
+the delay during scrolling. At frame 14,500 the full-health harvester
+carried 24/100 and a soldier had 12/20 HP. A separate 30,600-frame
+400×224 replay with the working art copies and gauges enabled matched
+all 15 baseline RAM samples and passed the invariant checks.
+
+### December 28 — standalone builds without a cartridge image
+
+The default build, play, recording, replay and packaging commands now use
+the linked native game. The resource compiler takes a verified extraction,
+omits the 209 mapped 68000 code spans, both headers, duplicate bytes and
+padding, and emits 1,598 separate resources totaling 884,230 bytes for
+stock art. The game resolves old pointer values against those resources.
+A missing address reports the reader PC. The reference build still uses
+the original cartridge for comparisons.
+
+The 105,000-frame mission and retry run exposed a second copy from a code
+range. The routine at `$009D74` copies 32 bytes from `$00A438` to RAM.
+Extraction now saves those bytes and the five trailing filename bytes
+separately. Another 328 bytes hold 82 pairs of startup checksum values
+to reproduce the temporary registers without scanning the cartridge.
+The compiler adjusts them for changes to the artwork.
+
+A clean build from reduced inputs produced both frontends. An isolated
+headless executable matched stock RAM, pictures and saves. All 85 saves
+at frames 0 through 84 matched in a separate sweep. All 14 recordings
+and six route checks passed. The long run matched ten RAM and picture
+samples, a save at frame 95,000 and both sound chip checksums. The Linux
+package contained no cartridge file and ran for 150 frames with dummy
+SDL drivers and clean invariants. Windows packaging remains untested here.
+
+Keep the extraction for subsequent builds. Legacy pointers and opaque
+data still need further analysis. Original graphics, scripts, maps and
+sound data remain in the executable.

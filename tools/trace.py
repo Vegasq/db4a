@@ -13,6 +13,7 @@ import json, os, re, sys, struct
 from capstone import *
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jumptab
+from decomp_data import data_evidence
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT  = os.path.join(ROOT, "build", "codemap.json")
@@ -90,9 +91,10 @@ class Tracer:
                     break
                 self.insns[pc] = (ins.size, m, op)
 
-                is_branch = (m in ("bsr","jsr","jmp","bra")
+                base = m.split('.')[0]
+                is_branch = (base in ("bsr","jsr","jmp","bra")
                              or m.startswith("db")
-                             or (m.startswith("b") and m not in ("bset","bclr","bchg","btst")))
+                             or (base.startswith("b") and base not in ("bset","bclr","bchg","btst")))
                 if is_branch:
                     # DBcc is `dbra dN, target` -- the destination is the LAST
                     # operand, not the whole string.
@@ -101,8 +103,8 @@ class Tracer:
                         if m in ("jmp","jsr"):
                             self.indirect.append((pc, "%s %s" % (m, op)))
                     else:
-                        self.add(tgt, pc, m in ("bsr","jsr"))
-                if m.split('.')[0] in TERMINAL:
+                        self.add(tgt, pc, base in ("bsr","jsr"))
+                if base in TERMINAL:
                     break
                 pc += ins.size
 
@@ -317,6 +319,19 @@ def pointer_tables(d, insns, md, min_entries=4):
 def main(path):
     d = open(path, "rb").read()
     t = Tracer(d)
+    # Reject speculative seeds only. A vector, a real branch or a newly
+    # observed PC overrides the classification and must be reviewed.
+    excluded = data_evidence(d)
+    static = {}
+    with open(os.path.join(ROOT, "data", "rea-static.tsv")) as seeds:
+        for line in seeds:
+            fields = line.split('#', 1)[0].split()
+            if not fields:
+                continue
+            pc = int(fields[0], 16)
+            if fields[1] not in ('function', 'code') or pc & 1 or not 0x200 <= pc < len(d) or pc in static:
+                raise ValueError(f"invalid static entry: {line}")
+            static[pc] = fields[1]
     for i in range(1, 64):
         v = struct.unpack(">I", d[i*4:i*4+4])[0]
         if v < ROM_END:
@@ -356,9 +371,7 @@ def main(path):
                 continue
             m = re.match(r'^\$([0-9a-f]+)\(pc\), a[0-7]$', op.strip())
         elif base == 'pea':
-            # pea pushes a return address. The PC-relative form is a code
-            # pointer by construction; the frame-relative form (-$12(a6)) is
-            # not, and is excluded by the pattern.
+            # PEA can push a return address or a pointer to data.
             m = re.match(r'^\$([0-9a-f]+)\(pc\)$', op.strip())
         else:
             continue
@@ -368,7 +381,7 @@ def main(path):
         tgt = int(m.group(1), 16)
         if not (0 < tgt < ROM_END) or (tgt & 1) or tgt in t.insns:
             continue
-        if jumptab.probe_valid(t.md, d, tgt):
+        if tgt not in excluded and jumptab.probe_valid(t.md, d, tgt):
             t.trace(tgt)
             lea_seeds += 1
     if lea_seeds:
@@ -419,6 +432,7 @@ def main(path):
     seed_files = [os.path.join(ROOT, "data", "seeds.txt"),
                   os.path.join(ROOT, "build", "seeds.txt")]
     nseeds = 0
+    observed = set()
     for seeds_path in seed_files:
         if not os.path.exists(seeds_path):
             continue
@@ -427,6 +441,7 @@ def main(path):
             if not line:
                 continue
             v = int(line, 16)
+            observed.add(v)
             if v < ROM_END and v not in t.insns:
                 t.trace(v)
                 nseeds += 1
@@ -434,17 +449,23 @@ def main(path):
         print("runtime seeds applied: %d" % nseeds)
 
     tables = {}
+    static_phase = False
+    deferred = {}
+    table_data = set()
     for rnd in range(1, 21):
         order = sorted(t.insns)
         new_sites = [(a, s) for a, s in t.indirect
                      if a not in tables and jumptab.RE_DISPATCH.match(s.split(None,1)[1].strip())]
         added = 0
         for site, s in new_sites:
-            r = jumptab.resolve(d, t.insns, order, site, s.split(None,1)[1], md=t.md)
+            r = jumptab.resolve(d, t.insns, order, site, s.split(None,1)[1],
+                                 md=t.md, observed=observed)
             if not r:
                 continue
             tbl, kind, targets, bound, slots = r
             tables[site] = (tbl, kind, targets, bound, slots)
+            if kind == 'OFFSET':
+                table_data.update(range(tbl, tbl + 2 * len(targets), 2))
             for tg in slots:
                 if tg not in t.insns:
                     added += 1
@@ -453,28 +474,51 @@ def main(path):
                 if tg not in t.insns:
                     added += 1
                 t.add(tg, site, True)
-        for tg, src in immediate_code_pointers(d, t.insns, t.md).items():
-            if tg not in t.insns:
-                added += 1
-                t.add(tg, src, True)
         for tg, tbl in areg_offset_tables(d, t.insns, t.md).items():
             if tg not in t.insns:
                 added += 1
                 t.add(tg, tbl, True)
-        for tg, tbl in ({} if os.environ.get('NO_PTR') else pointer_tables(d, t.insns, t.md)).items():
-            if tg not in t.insns:
-                added += 1
-                t.add(tg, tbl, True)
-        before = len(t.insns)
+        # Exhaust known control flow first. A speculative pointer into an
+        # operand cannot be rejected until its enclosing instruction is known.
+        # A reviewed routine can load pointers to previously unseen
+        # sprites and text. Follow control flow and dispatch tables in
+        # that phase, without assuming literal addresses are more code.
+        literals = {} if static_phase else immediate_code_pointers(d, t.insns, t.md)
+        pointers = {} if static_phase or os.environ.get('NO_PTR') else pointer_tables(d, t.insns, t.md)
+        if not t.pending:
+            for tg, src in literals.items():
+                if tg not in table_data and tg not in excluded:
+                    added += 1
+                    t.add(tg, src, True)
+        else:
+            deferred.update(literals)
         if t.pending:
-            t.trace(t.pending.pop())
+            deferred.update(pointers)
+        else:
+            # Keep an aligned fall-through boundary even if the stronger
+            # pass already reached it. Merging blocks changes IRQ timing.
+            for tg, src in deferred.items():
+                if tg in t.insns:
+                    t.ref(tg, src)
+            deferred.clear()
+            for tg, tbl in pointers.items():
+                if (tg not in table_data and tg not in excluded
+                        and jumptab.probe_valid(t.md, d, tg, depth=1)):
+                    added += 1
+                    t.add(tg, tbl, True)
+        before = len(t.insns)
         while t.pending:
             t.trace(t.pending.pop())
         grown = len(t.insns) - before
         print("round %2d: +%d tables, +%d seeds, +%d instructions"
               % (rnd, len(new_sites), added, grown))
         if not new_sites and grown == 0:
-            break
+            if static_phase:
+                break
+            static_phase = True
+            for pc in sorted(static):
+                t.trace(pc)
+            print("reviewed static seeds: %d" % len(static))
 
     # Overlapping decodes: an instruction address that lands strictly inside
     # another means two instruction streams claim the same bytes. A few are
@@ -492,6 +536,13 @@ def main(path):
             _ov += 1
             _j += 1
     print("overlapping decodes  : %d" % _ov)
+    conflicts = excluded.keys() & (observed | t.insns.keys())
+    if conflicts:
+        raise ValueError("review data evidence for " + ", ".join(f"{pc:06X}" for pc in sorted(conflicts)))
+    # Old pointer guesses and a branch inside a filename introduced
+    # real scheduling boundaries here. Keep IRQ checkpoints without
+    # pretending the pointers are callers or these are procedures.
+    checkpoints = (0x1780, 0x7d00, 0xbcec, 0x20000)
 
     covered = sum(sz for sz, _, _ in t.insns.values())
     unres = [(a, s) for a, s in t.indirect if a not in tables]
@@ -530,6 +581,9 @@ def main(path):
     json.dump({
         "insns":    {("%06X"%a): list(v) for a, v in sorted(t.insns.items())},
         "starts":   sorted("%06X"%a for a in t.starts),
+        "static":   {"%06X"%a: role for a, role in sorted(static.items())},
+        "checkpoints": ["%06X"%a for a in checkpoints if a in t.insns],
+        "excluded": {"%06X"%a: v[0] for a, v in sorted(excluded.items())},
         "indirect": [["%06X"%a, s] for a, s in sorted(unres)],
         "tables":   {("%06X"%a): {"table":"%06X"%v[0], "kind":v[1], "bound":v[3],
                                   "targets":["%06X"%x for x in v[2]],
@@ -539,4 +593,5 @@ def main(path):
     }, open(OUT,"w"), indent=1)
     print("\nwrote " + OUT)
 
-main(sys.argv[1])
+if __name__ == "__main__":
+    main(sys.argv[1])

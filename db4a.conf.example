@@ -136,6 +136,12 @@
 # Display
 # =========================================================================
 
+# unit_bars = 1
+#
+#   Show health above your visible units during gameplay. Health turns
+#   amber at half and red at a quarter. A blue line shows the harvester's
+#   cargo. Bars stay clear of the sidebar and cursor. Off by default.
+
 # fullscreen = 1
 #
 #   Start fullscreen instead of in a window. F11 toggles it at runtime either

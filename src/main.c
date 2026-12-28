@@ -1,4 +1,4 @@
-/* Boot harness: load the ROM, reset the CPU, execute, report where it got to. */
+/* Headless boot, replay and diagnostic harness. */
 #include "m68k.h"
 #include "hal.h"
 #include "vdp.h"
@@ -29,6 +29,15 @@ extern uint32_t m68k_last_unknown;
 extern unsigned long *m68k_profile;
 extern unsigned long m68k_irq_taken, m68k_irq_masked;
 void m68k_profile_enable(void);
+
+/* Per-chip regression checks without writing a recording. Include frame
+ * lengths so a one-frame scheduling shift also changes the result. */
+static uint64_t sample_checksum(uint64_t sum, const int16_t *data, size_t n) {
+    sum = (sum ^ n) * UINT64_C(1099511628211);
+    for (size_t i = 0; i < n; ++i)
+        sum = (sum ^ (uint16_t)data[i]) * UINT64_C(1099511628211);
+    return sum;
+}
 
 static int cmp_hot(const void *a, const void *b) {
     unsigned ia = *(const unsigned *)a, ib = *(const unsigned *)b;
@@ -73,7 +82,16 @@ static void tempo_sample(unsigned frames) {
 }
 
 int main(int argc, char **argv) {
+#ifdef DB4A_LINKED
+    const char *length = argc > 1 ? argv[1] : NULL;
+    if (argc > 2 || (length && (!*length || length[strspn(length, "0123456789")]))) {
+        fprintf(stderr, "usage: %s [frames]\n", argv[0]);
+        return 2;
+    }
+#else
+    const char *length = argc > 2 ? argv[2] : NULL;
     if (argc < 2) { fprintf(stderr, "usage: %s <rom> [frames]\n", argv[0]); return 2; }
+#endif
     /* DB4A_SPLASH_PREVIEW=out.ppm draws the start-up notice and exits, so its
        layout can be checked without launching a window. The game's own font is
        no use here: its text is tiles that the cartridge uploads to VRAM once it
@@ -82,8 +100,10 @@ int main(int argc, char **argv) {
       if (sp) { splash_draw(30); render_write_ppm(sp); return 0; } }
     /* Pacing is cycle-based now, so the budget is a frame count: at PAL
        49.70 Hz, 1 frame = 152923 cycles = 20.12 ms of game time. */
-    unsigned max_frames = (argc > 2) ? (unsigned)strtoul(argv[2], NULL, 0) : 600;
-
+    unsigned max_frames = length ? (unsigned)strtoul(length, NULL, 0) : 600;
+#ifdef DB4A_LINKED
+    uint32_t pc = system_reset();
+#else
     FILE *f = fopen(argv[1], "rb");
     if (!f) { perror(argv[1]); return 1; }
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
@@ -92,6 +112,7 @@ int main(int argc, char **argv) {
     fclose(f);
 
     uint32_t pc = system_reset(rom, (size_t)n);
+#endif
     { extern int z80_profiling; z80_profiling = 1; }
     { extern int waiter_enable; waiter_enable = 1; }
 
@@ -116,6 +137,9 @@ int main(int argc, char **argv) {
        sample count is not known until the run finishes. */
     FILE *wav = NULL;
     unsigned long wav_samples = 0;
+    int audio_check = getenv("DB4A_AUDIO_CHECK") != NULL;
+    uint64_t ym_sum = UINT64_C(14695981039346656037), psg_sum = ym_sum;
+    unsigned long ym_count = 0, psg_count = 0;
     {
         const char *wp = getenv("DB4A_WAV");
         if (wp && (wav = fopen(wp, "wb"))) {
@@ -205,8 +229,8 @@ int main(int argc, char **argv) {
     if (nscript)
         fprintf(stderr, "parsed %u input events; last at frame %u\n",
                 nscript, script[nscript-1].at);
-    /* A recording replaces the scripted press list entirely: it carries exact
-       press and release frames, so nothing has to be inferred. */
+    /* A recording carries exact press and release frames. Scripted pad
+       events are applied afterwards, e.g. to continue past the last input. */
     int replaying = 0;
     { const char *rp = getenv("DB4A_REPLAY");
       if (rp && inputlog_replay_open(rp)) {
@@ -221,7 +245,7 @@ int main(int argc, char **argv) {
                  regardless made every "run N frames" measurement silently
                  simulate the whole recording, so a series of runs at different
                  lengths all returned identical numbers. */
-              if (argc > 2) {
+              if (length) {
                   printf("recording runs to frame %u; keeping the requested %u\n",
                          inputlog_replay_last_frame(), max_frames);
               } else {
@@ -411,7 +435,7 @@ int main(int argc, char **argv) {
             if (sp_ != last) { last = sp_;
                 printf("  frame %6u  $FFFFE002 = %06X\n", frames, sp_); }
         }
-        if (wav) {
+        if (wav || audio_check) {
             /* Mix both chips. The YM2612 is stereo with per-channel panning;
                the PSG is mono and goes to both sides. Both produce at the same
                rate off the same cycle count, so a frame's worth from each lines
@@ -419,9 +443,15 @@ int main(int argc, char **argv) {
             int16_t ybuf[8192], pbuf[4096];
             size_t yn = ym_read_samples(ybuf, 8192);
             size_t pn = psg_read_samples(pbuf, 4096);
+            if (audio_check) {
+                ym_sum = sample_checksum(ym_sum, ybuf, yn);
+                psg_sum = sample_checksum(psg_sum, pbuf, pn);
+                ym_count += yn;
+                psg_count += pn;
+            }
             size_t frames_out = yn / 2;
             if (pn > frames_out) frames_out = pn;
-            for (size_t i = 0; i < frames_out; i++) {
+            for (size_t i = 0; wav && i < frames_out; i++) {
                 int32_t l = (i * 2 + 1 < yn) ? ybuf[i * 2]     : 0;
                 int32_t r = (i * 2 + 1 < yn) ? ybuf[i * 2 + 1] : 0;
                 int32_t p = (i < pn) ? pbuf[i] : 0;
@@ -564,8 +594,7 @@ int main(int argc, char **argv) {
         printf("reason            : block budget exhausted\n");
     printf("I/O reads / writes: %lu / %lu\n", hal_io_reads, hal_io_writes);
     printf("IRQ taken / masked: %lu / %lu\n", m68k_irq_taken, m68k_irq_masked);
-    { extern unsigned long hal_sr_writes;
-      printf("SR writes         : %lu\n", hal_sr_writes); }
+    printf("SR writes         : %lu\n", hal_sr_writes);
     printf("SR state          : imask=%u super=%d\n", CPU.imask, (int)CPU.super);
     printf("RAM $FFFFE002     : %08X  (main-loop handler pointer)\n", m68k_read32(0xFFFFE002));
     printf("D0-D7 %08X %08X %08X %08X %08X %08X %08X %08X\n",
@@ -607,6 +636,9 @@ int main(int argc, char **argv) {
     vdp_dump();
     psg_report();
     ym_report();
+    if (audio_check)
+        printf("chip checksums    : YM %lu %016llX PSG %lu %016llX\n",
+               ym_count, (unsigned long long)ym_sum, psg_count, (unsigned long long)psg_sum);
     if (wav) {
         uint32_t data = (uint32_t)(wav_samples * 4), riff = data + 36;
         uint8_t v[4];

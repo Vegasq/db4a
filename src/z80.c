@@ -17,11 +17,8 @@
 #include "z80.h"
 #include <stddef.h>
 
-z80_t Z80;
-
-/* Optional execution profile, for finding where the driver actually sits. */
-unsigned long z80_pc_hits[0x2000];
-int z80_profiling;
+unsigned (*z80_run_step)(void) = z80_step;
+void (*z80_observe_data)(bool, uint16_t, uint8_t);
 
 static const uint8_t PARITY[256] = {
 #define P2(n) n, n^1, n^1, n
@@ -35,12 +32,6 @@ static const uint8_t PARITY[256] = {
 static inline uint8_t parity(uint8_t v) { return PARITY[v] ? ZF_P : 0; }
 static inline uint8_t szyx(uint8_t v) {
     return (uint8_t)((v & (ZF_S | ZF_Y | ZF_X)) | (v ? 0 : ZF_Z));
-}
-
-void z80_reset(void) {
-    Z80.pc = 0; Z80.sp = 0xFFFF; Z80.i = Z80.r = 0;
-    Z80.iff1 = Z80.iff2 = false; Z80.im = 0; Z80.halted = false;
-    Z80.a = Z80.f = 0xFF;
 }
 
 /* --- register file access by index: B C D E H L (HL) A --- */
@@ -76,13 +67,24 @@ static inline uint16_t fetch16(void) {
     uint8_t lo = fetch(); uint8_t hi = fetch();
     return (uint16_t)(lo | (hi << 8));
 }
+static inline uint8_t read_data(uint16_t addr) {
+    uint8_t v = z80_read(addr);
+    if (z80_observe_data) z80_observe_data(false, addr, v);
+    return v;
+}
+
+static inline void write_data(uint16_t addr, uint8_t v) {
+    if (z80_observe_data) z80_observe_data(true, addr, v);
+    z80_write(addr, v);
+}
+
 static inline void push16(uint16_t v) {
-    z80_write(--Z80.sp, (uint8_t)(v >> 8));
-    z80_write(--Z80.sp, (uint8_t)v);
+    write_data(--Z80.sp, (uint8_t)(v >> 8));
+    write_data(--Z80.sp, (uint8_t)v);
 }
 static inline uint16_t pop16(void) {
-    uint8_t lo = z80_read(Z80.sp++);
-    uint8_t hi = z80_read(Z80.sp++);
+    uint8_t lo = read_data(Z80.sp++);
+    uint8_t hi = read_data(Z80.sp++);
     return (uint16_t)(lo | (hi << 8));
 }
 

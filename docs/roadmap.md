@@ -124,6 +124,40 @@ stays C11 plus SDL2.
 | M6 | *(retired — was cross-platform build; Linux-only now)* | dropped |
 | M7 | Full campaign, all three houses | **done for the campaign's structure** — see below |
 | M8 | Phase 2 — optional modern enhancements behind flags | **done** — save states, pause, fast-forward, remappable input |
+| M9 | [Full decompilation](decompilation-plan.md) with a separate reference build | **In progress**. All 12,442 mapped 68000 blocks have checked C implementations. Both processors run in the standalone port. PLAYER, campaign playthroughs, asset separation and independent timing checks remain open. Model comparison paused |
+
+### M9 — readable source for the cartridge programs
+
+Follow the [implementation queue](decompilation-plan.md#work-queue) and
+[REA assessment](decompilation.md). The [gameplay modules](decompilation-plan.md#orders-transport-buildings-and-teams)
+cover 12,325 blocks, in addition to 108 interpreter blocks and nine
+callback leaves. All 166,654 dispatches in the extended recording enter
+native code. Of 79 known slots, 60 ran in that recording and three
+more ran in the tour. Sixteen have targeted tests only. Three
+PLAYER indices still lack a known table.
+
+The [mission loop](decompilation-plan.md#main-loop-evidence), input,
+world updates, display, campaign and both command interpreters now run
+in C. The scenario tests exercise the briefing, advice, win and loss
+paths of all 27 missions with controlled outcome counters.
+Six fixed routes, fourteen recordings and a 105,000-frame controller
+replay covering a win, loss and retry reach 8,182 distinct blocks, all
+native. Another 4,260 rely
+on targeted tests. The map review added 548 implementations. It tracks
+57 mistaken labels in a separate report with ROM evidence.
+
+`make check-native-only` exercises all six routes without generating or
+linking the reference 68000 functions. The default builds keep them for
+comparison. The [next work](decompilation-plan.md#generated-services-and-next-work)
+covers missing entry points, mission outcomes, live callbacks, saves,
+independent hardware timing and driver simplification. The [standalone
+port](sound-driver.md) uses a C sound driver and still needs data at
+original cartridge addresses. The [asset build](assets.md)
+can reconstruct the full image from local parts and use alternative
+artwork for 203 sheets, 33 catalog pictures, 22 palettes and seven
+shorter color tables. It can also repack the entire house-selection
+background and its tilemap. The catalog previews changes in a separate
+directory. `make check-asset-build` verifies clean builds from parts.
 
 ### M8 — what was added
 

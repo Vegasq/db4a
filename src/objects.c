@@ -1,5 +1,6 @@
 /* The game's object list, read directly. See include/objects.h. */
 #include "objects.h"
+#include "unit_fields.h"
 #include "vdp.h"
 #include "m68k.h"
 #include <stdlib.h>
@@ -71,6 +72,13 @@ static void obj_screen(uint32_t o, int *ox, int *oy) {
 }
 
 unsigned long obj_calls, obj_dmas;
+
+/* $123C. Palette bits on a piece take precedence over the object's. */
+static uint16_t piece_attributes(uint32_t o, uint32_t piece) {
+    uint16_t at = m68k_read16(piece + 8);
+    uint16_t v = (at & 0x9fff) ^ (m68k_read16(o + 6) & 0xf800);
+    return at & 0x6000 ? (v & 0x9fff) | at : v;
+}
 
 void objects_predict(void) {
     static int on = -1;
@@ -152,14 +160,7 @@ void objects_predict(void) {
             pred[npred].y = y;
             pred[npred].x = x;
             pred[npred].size_link = m68k_read16(a4 + 6);
-            {
-                uint16_t at = m68k_read16(a4 + 8);
-                uint16_t v = (uint16_t)(at & 0x9FFFu);
-                v ^= (uint16_t)(m68k_read16(o + 6) & 0xF800u);
-                if (at & 0x6000u) { v = (uint16_t)(v & 0x9FFFu); v |= at; }
-                else              { v |= (uint16_t)(at & 0x6000u); }
-                pred[npred].attr = v;
-            }
+            pred[npred].attr = piece_attributes(o, a4);
             npred++;
         }
         }
@@ -210,19 +211,67 @@ unsigned objects_margin(struct obj_piece *out, unsigned max, int ext, int exth) 
             out[n].x = x;
             out[n].y = y;
             out[n].size = (uint8_t)(m68k_read16(a4 + 6) >> 8);
-            {
-                uint16_t at = m68k_read16(a4 + 8);
-                uint16_t v = (uint16_t)(at & 0x9FFFu);
-                v ^= (uint16_t)(m68k_read16(o + 6) & 0xF800u);
-                if (at & 0x6000u) { v = (uint16_t)(v & 0x9FFFu); v |= at; }
-                else              { v |= (uint16_t)(at & 0x6000u); }
-                out[n].attr = v;
-            }
+            out[n].attr = piece_attributes(o, a4);
             n++;
         }
         }
     next:
         o = 0xFFFF0000u | m68k_read16(o + 0xE);
+    }
+    return n;
+}
+
+/* $46A7E attaches a sprite to unit+POSITION. Check the reverse handle
+ * too, because harvesters share their position with a second sprite.
+ * The HUD at $2995C uses the same health and cargo fields. Require an
+ * actual visible piece, including in the widescreen margins. */
+unsigned objects_bars(struct unit_bar *out, unsigned max,
+                      const struct obj_piece *drawn, unsigned count) {
+    enum { FIRST = 0xff1000, STRIDE = 140, SLOTS = 102 };
+    unsigned house = m68k_read16(PLAYER_HOUSE), n = 0;
+    if (house >= 3 || !count) return 0;
+    uint32_t o = m68k_read16(OBJ_HEAD);
+    for (unsigned guard = 0; o && guard < 208 && n < max; ++guard) {
+        if (o < 0xe6a8 || o >= 0xf3a8 || (o-0xe6a8)%16) break;
+        uint32_t node = 0xff0000 | o;
+        o = m68k_read16(node + 14);
+        unsigned flags = m68k_read8(node + 7);
+        if ((flags & 0xc0) || (flags & 0x30) == 0x30) continue;
+        uint32_t unit = (m68k_read32(node) & 0xffffff) - POSITION;
+        if (unit < FIRST || unit >= FIRST+SLOTS*STRIDE || (unit-FIRST)%STRIDE) continue;
+        unsigned type = m68k_read8(unit + OBJECT_TYPE);
+        if (type > 17 || m68k_read8(unit + HOUSE) != house ||
+            !(m68k_read16(unit + OBJECT_FLAGS) & 2) ||
+            m68k_read16(unit + UNIT_SPRITE) != (uint16_t)node) continue;
+        unsigned hp = m68k_read16(unit + HIT_POINTS);
+        if (!hp) continue;
+        uint32_t desc = m68k_read32(node + 8) & 0xffffff;
+        if (!desc || desc > 0x100000-2) continue;
+        unsigned pieces = m68k_read16(desc)+1u;
+        if (pieces > SAT_MAX || desc+2+12*pieces > 0x100000) continue;
+        int x, y, top = 1024, dx = 0, dy = 0, best = 5;
+        obj_screen(node, &x, &y);
+        for (unsigned k = 0; k < pieces; ++k) {
+            uint32_t p = desc+2+12*k;
+            int px = x + (int16_t)m68k_read16(p+10);
+            int py = y + (int16_t)m68k_read16(p+4);
+            if (py < top) top = py;
+            /* During scrolling the displayed SAT can trail RAM. Snap
+             * to the closest matching piece within two pixels. */
+            unsigned size = m68k_read8(p+6), attr = piece_attributes(node, p);
+            for (unsigned j = 0; j < count && best; ++j) {
+                if (drawn[j].attr != attr || drawn[j].size != size) continue;
+                int a = drawn[j].x - px, b = drawn[j].y - py;
+                if (abs(a) > 2 || abs(b) > 2 || a*a + b*b >= best) continue;
+                dx = a;
+                dy = b;
+                best = a*a + b*b;
+            }
+        }
+        if (best == 5) continue;
+        unsigned limit = m68k_read16(m68k_read32(UNIT_TYPES+4*type) + MAX_HIT_POINTS);
+        int cargo = type == HARVESTER ? m68k_read8(unit + AMOUNT) : -1;
+        if (limit) out[n++] = (struct unit_bar){x+dx-128, top+dy-128, cargo, hp, limit};
     }
     return n;
 }

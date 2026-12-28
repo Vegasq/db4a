@@ -127,6 +127,7 @@ static const struct { SDL_GameControllerButton b; int pad; } GC_MAP[] = {
 };
 #define NGC ((int)(sizeof GC_MAP / sizeof GC_MAP[0]))
 
+#ifndef DB4A_LINKED
 static uint8_t *load_rom(const char *path, size_t *len) {
     FILE *f = fopen(path, "rb");
     if (!f) { perror(path); return NULL; }
@@ -135,19 +136,28 @@ static uint8_t *load_rom(const char *path, size_t *len) {
     if (fread(d, 1, (size_t)n, f) != (size_t)n) { fclose(f); return NULL; }
     fclose(f); *len = (size_t)n; return d;
 }
+#endif
 
 /* The view this branch comes up at. 320 is the cartridge's; see the block in
    main() for why the default lives here rather than in render.c. */
 #define WIDE_DEFAULT 400
 
 int main(int argc, char **argv) {
+#ifdef DB4A_LINKED
+    if (argc > 2 || (argc == 2 && (!*argv[1] || argv[1][strspn(argv[1], "0123456789")]))) {
+        fprintf(stderr, "usage: %s [scale]\n", argv[0]);
+        return 2;
+    }
+    int scale = argc > 1 ? atoi(argv[1]) : 3;
+#else
     if (argc < 2) { fprintf(stderr, "usage: %s <rom> [scale]\n", argv[0]); return 2; }
     int scale = (argc > 2) ? atoi(argv[2]) : 3;
-    if (scale < 1) scale = 1;
 
     size_t romlen;
     uint8_t *rom = load_rom(argv[1], &romlen);
     if (!rom) return 1;
+#endif
+    if (scale < 1) scale = 1;
 
     /* Widescreen (docs/widescreen.md), ON by default on this branch -- it is
        what remaster is for. `wide = 320` in db4a.conf gives back the
@@ -234,7 +244,11 @@ int main(int argc, char **argv) {
         if (SDL_IsGameController(i)) { gc = SDL_GameControllerOpen(i); break; }
     if (gc) printf("gamepad: %s\n", SDL_GameControllerName(gc));
 
+#ifdef DB4A_LINKED
+    uint32_t pc = system_reset();
+#else
     uint32_t pc = system_reset(rom, romlen);
+#endif
 
     /* Audio is queued rather than pulled from a callback: the emulator already
        produces samples in frame-sized bursts, and queueing keeps all the state

@@ -13,6 +13,7 @@
 #include "widescreen.h"
 #include "mapview.h"
 #include "objects.h"
+#include "config.h"
 #include "m68k.h"
 #include <string.h>
 
@@ -444,9 +445,50 @@ void render_frame(void) {
     render_sprites();
 }
 
+/* A 12-pixel gauge with a dark keyline. Reserve the rightmost 80
+ * pixels for the sidebar. Leave the cursor, other units and fog intact. */
+static void draw_unit_bars(const struct obj_piece *drawn, unsigned count,
+                           uint8_t occupied[][FB_W]) {
+    static const uint8_t ink[] = {17, 17, 26}, empty[] = {64, 56, 54};
+    static const uint8_t green[] = {102, 238, 136}, amber[] = {255, 204, 68};
+    static const uint8_t red[] = {255, 85, 68}, spice[] = {102, 204, 255};
+    struct unit_bar bars[102];
+    unsigned n = objects_bars(bars, 102, drawn, count);
+    for (unsigned i = 0; i < n; ++i) {
+        const struct unit_bar *b = &bars[i];
+        int h = b->cargo < 0 ? 4 : 6;
+        int x = b->x + render_world_offset() - 7, y = b->top - h - 1;
+        if (x < 0 || x+14 > fb_width-80 || y < 0 || y+h > fb_height) continue;
+        int clear = 1;
+        for (int j = y; j < y+h; ++j)
+            for (int k = x; k < x+14; ++k)
+                if (occupied[j][k] || plane_hi[j][k] || !plane_any[j][k]) clear = 0;
+        if (!clear) continue;
+        const uint8_t *color = 4*b->health <= b->maximum ? red :
+                               2*b->health <= b->maximum ? amber : green;
+        unsigned fill = (12*b->health + b->maximum-1) / b->maximum;
+        for (int j = 0; j < h; ++j)
+            for (unsigned k = 0; k < 14; ++k) {
+                const uint8_t *pixel = ink;
+                if (k && k < 13) {
+                    if (j == 1 || j == 2) pixel = k <= fill ? color : empty;
+                    if (j == 4) pixel = k <= (12*b->cargo+99)/100u ? spice : empty;
+                }
+                memcpy(FB[y+j][x+k], pixel, 3);
+                occupied[y+j][x+k] = 1;
+            }
+    }
+}
+
 /* Sprite attribute table: 8 bytes per entry, linked list via the `next` field.
  * Word 0 = Y, byte 2 = size, byte 3 = link, word 4 = attributes, word 6 = X. */
 void render_sprites(void) {
+    static int bars = -1;
+    if (bars < 0) bars = cfg_bool("DB4A_UNIT_BARS", 0);
+    int track = bars && scene_is_gameplay();
+    enum { HW_SPRITES = 80, MARGIN_SPRITES = 256 };
+    struct obj_piece drawn[HW_SPRITES + MARGIN_SPRITES];
+    unsigned ndrawn = 0;
     uint32_t sat = (uint32_t)(VDP.reg[5] & 0x7F) << 9;
     unsigned idx = 0;
     /* Sprite-to-sprite priority is by position in the link list: the FIRST
@@ -481,7 +523,7 @@ void render_sprites(void) {
     int spr_lo = render_widescreen_gameplay() ? 0 : render_world_offset();
     int spr_hi_x = render_widescreen_gameplay() ? fb_width
                                                 : render_world_offset() + 320;
-    for (unsigned n = 0; n < 80; n++) {
+    for (unsigned n = 0; n < HW_SPRITES; n++) {
         uint32_t e = sat + idx * 8u;
         const uint8_t *p = &VDP.vram[e & 0xFFFF];
         int      sy   = (int)(((p[0] << 8) | p[1]) & 0x3FF) - 128;
@@ -495,6 +537,7 @@ void render_sprites(void) {
         unsigned fx = (att >> 11) & 1, fy = (att >> 12) & 1;
         unsigned pal = (att >> 13) & 3;
         int      spr_hi = (att >> 15) & 1;
+        int visible = 0;
 
         for (unsigned cx = 0; cx < hw; cx++) {
             for (unsigned cy = 0; cy < hh; cy++) {
@@ -520,15 +563,18 @@ void render_sprites(void) {
                             /* Sprite-vs-plane is settled by the priority bit:
                                front to back the hardware orders high sprites,
                                high A, high B, LOW SPRITES, low A, low B. */
-                            if (spr_hi || !plane_hi[Y][X])
+                            if (spr_hi || !plane_hi[Y][X]) {
                                 cram_rgb(VDP.cram[(pal * 16 + c) & 0x3F], FB[Y][X]);
-                            else
+                                visible = 1;
+                            } else
                                 render_occluded++;   /* hidden behind the plane */
                         }
                     }
                 }
             }
         }
+        if (track && visible)
+            drawn[ndrawn++] = (struct obj_piece){sx+128, sy+128, p[2], att};
         if (!link) break;
         idx = link;
     }
@@ -543,8 +589,8 @@ void render_sprites(void) {
      * a low-priority sprite loses to a high-priority plane pixel, and nothing
      * is drawn over ground the player has not uncovered. */
     if (render_widescreen_gameplay()) {
-        static struct obj_piece mp[256];
-        unsigned mn = objects_margin(mp, 256, render_world_offset(),
+        static struct obj_piece mp[MARGIN_SPRITES];
+        unsigned mn = objects_margin(mp, MARGIN_SPRITES, render_world_offset(),
                                      fb_height - 224);
         for (unsigned i = 0; i < mn; i++) {
             unsigned hw = ((mp[i].size >> 2) & 3) + 1;
@@ -554,6 +600,7 @@ void render_sprites(void) {
             unsigned pal = (mp[i].attr >> 13) & 3;
             int spr_hi = (mp[i].attr >> 15) & 1;
             int sx = mp[i].x - 128, sy = mp[i].y - 128;
+            int visible = 0;
             for (unsigned cx = 0; cx < hw; cx++)
                 for (unsigned cy = 0; cy < hh; cy++) {
                     unsigned tc = tile + (fx ? (hw - 1 - cx) : cx) * hh
@@ -569,20 +616,23 @@ void render_sprites(void) {
                             unsigned c = tile_pixel(tc, ix, iy);
                             if (!c) continue;
                             taken[Y][X] = 1;
-                            if (spr_hi || !plane_hi[Y][X])
+                            if (spr_hi || !plane_hi[Y][X]) {
                                 cram_rgb(VDP.cram[(pal * 16 + c) & 0x3F], FB[Y][X]);
-                            else render_occluded++;
+                                visible = 1;
+                            } else render_occluded++;
                         }
                 }
+            if (track && visible) drawn[ndrawn++] = mp[i];
         }
     }
+    if (track) draw_unit_bars(drawn, ndrawn, taken);
 
     if (getenv("DB4A_LOG_PRIO")) {
         static int once = 0;
         if (!once++) {
             unsigned lo = 0, hi = 0;
             unsigned i2 = 0;
-            for (unsigned n = 0; n < 80; n++) {
+            for (unsigned n = 0; n < HW_SPRITES; n++) {
                 const uint8_t *q = &VDP.vram[(sat + i2 * 8u) & 0xFFFF];
                 uint16_t a2 = (uint16_t)((q[4] << 8) | q[5]);
                 if ((a2 >> 15) & 1) hi++; else lo++;

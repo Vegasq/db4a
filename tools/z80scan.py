@@ -38,6 +38,8 @@ def decode(m, pc):
         return n, kind, None
     if op in (0xDD, 0xFD):
         op2 = m[(pc+1) & 0x1FFF]
+        if op2 == 0xE9:
+            return 2, 'indirect', None
         if op2 == 0xCB:
             return 4, 'idxcb', None
         n = 1 + L[op2] + (1 if op2 in IDX_D else 0)
@@ -53,6 +55,7 @@ def decode(m, pc):
     if op in (0x20,0x28,0x30,0x38):     return n, 'jrc',  (pc+2+((lo^0x80)-0x80)) & 0x1FFF
     if op in (0x10,):                   return n, 'djnz', (pc+2+((lo^0x80)-0x80)) & 0x1FFF
     if op == 0xC9:                      return n, 'ret',  None
+    if op == 0xE9:                      return n, 'indirect', None
     if op in (0xC0,0xC8,0xD0,0xD8,0xE0,0xE8,0xF0,0xF8): return n,'retc',None
     if (op & 0xC7) == 0xC7:             return n, 'rst',  op & 0x38
     if op == 0x76:                      return n, 'halt', None
@@ -79,7 +82,7 @@ def main(path):
             if kind in ('jp','jr'):
                 if tgt is not None: stack.append(tgt)
                 break
-            if kind in ('ret','halt','ed_ret'): break
+            if kind in ('ret','halt','ed_ret','indirect'): break
             pc = (pc + n) & 0x1FFF
 
     covered = sum(seen.values())
@@ -93,4 +96,5 @@ def main(path):
         c += n
         print("   %02X  %5d   (cum %.1f%%)" % (op, n, 100.0*c/tot))
 
-main(sys.argv[1])
+if __name__ == '__main__':
+    main(sys.argv[1])

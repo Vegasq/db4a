@@ -10,6 +10,10 @@
  * a dead Z80 and crashed where the batch build did not. Both frontends now
  * call the same two functions, so that divergence cannot recur. */
 
+#ifdef DB4A_LINKED
+uint32_t system_reset(void);
+#else
 uint32_t system_reset(const uint8_t *rom, size_t len);
+#endif
 uint32_t system_frame(uint32_t pc);      /* one PAL frame + VBlank */
 #endif

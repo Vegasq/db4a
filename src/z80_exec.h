@@ -66,12 +66,12 @@ static inline void set_hl(uint16_t v) { Z80.h = (uint8_t)(v >> 8); Z80.l = (uint
 static uint8_t rd_r(int z, hlctx *x) {
     if (is_half(z, x)) return xhalf_get(z, x);
     if (z != 6) return *REG8[z];
-    return z80_read(xaddr(x));
+    return read_data(xaddr(x));
 }
 static void wr_r(int z, hlctx *x, uint8_t v) {
     if (is_half(z, x)) { xhalf_set(z, x, v); return; }
     if (z != 6) { *REG8[z] = v; return; }
-    z80_write(xaddr(x), v);
+    write_data(xaddr(x), v);
 }
 
 static void do_cb(hlctx *x, unsigned *cyc) {
@@ -81,7 +81,7 @@ static void do_cb(hlctx *x, unsigned *cyc) {
     int xx = op >> 6, y = (op >> 3) & 7, z = op & 7;
     uint8_t v = rd_r(z, x);
     /* An indexed CB always addresses memory, even when z names a register. */
-    if (x->indexed) v = z80_read(xaddr(x));
+    if (x->indexed) v = read_data(xaddr(x));
 
     /* Cycle costs here EXCLUDE the fetch z80_step already charged, and for an
      * indexed form the extra 4 the DD/FD loop charged as well. Adding the full
@@ -102,7 +102,7 @@ static void do_cb(hlctx *x, unsigned *cyc) {
         uint8_t r = (xx == 0) ? rot(y, v)
                   : (xx == 2) ? (uint8_t)(v & ~(1u << y))
                               : (uint8_t)(v | (1u << y));
-        if (x->indexed) { z80_write(xaddr(x), r); if (z != 6) *REG8[z] = r; }
+        if (x->indexed) { write_data(xaddr(x), r); if (z != 6) *REG8[z] = r; }
         else wr_r(z, x, r);
         *cyc += x->indexed ? 15 : (z == 6 ? 11 : 4);
     }
@@ -140,11 +140,12 @@ static void do_ed(unsigned *cyc) {
             set_hl((uint16_t)r); *cyc += 7; break; }
         case 3: {                                  /* LD (nn),rp / LD rp,(nn) */
             uint16_t nn = fetch16();
-            if (q) { uint16_t v = (uint16_t)(z80_read(nn) | (z80_read((uint16_t)(nn+1)) << 8));
+            if (q) { uint16_t v = read_data(nn);
+                     v |= (uint16_t)(read_data((uint16_t)(nn+1)) << 8);
                      uint16_t t = hl; set_rp(p, v, &t); if (p == 2) set_hl(t); }
             else   { uint16_t v = rp(p, hl);
-                     z80_write(nn, (uint8_t)v);
-                     z80_write((uint16_t)(nn+1), (uint8_t)(v >> 8)); }
+                     write_data(nn, (uint8_t)v);
+                     write_data((uint16_t)(nn+1), (uint8_t)(v >> 8)); }
             *cyc += 12; break; }
         case 4: {                                  /* NEG */
             uint8_t a = Z80.a; unsigned r = 0u - a;
@@ -164,13 +165,13 @@ static void do_ed(unsigned *cyc) {
             case 3: Z80.a = Z80.r;
                     Z80.f = (uint8_t)(szyx(Z80.a) | (Z80.iff2 ? ZF_P : 0) | (Z80.f & ZF_C));
                     *cyc += 1; break;
-            case 4: { uint8_t m = z80_read(hl);      /* RRD */
-                      z80_write(hl, (uint8_t)((m >> 4) | (Z80.a << 4)));
+            case 4: { uint8_t m = read_data(hl);      /* RRD */
+                      write_data(hl, (uint8_t)((m >> 4) | (Z80.a << 4)));
                       Z80.a = (uint8_t)((Z80.a & 0xF0) | (m & 0x0F));
                       Z80.f = (uint8_t)(szyx(Z80.a) | parity(Z80.a) | (Z80.f & ZF_C));
                       *cyc += 10; break; }
-            case 5: { uint8_t m = z80_read(hl);      /* RLD */
-                      z80_write(hl, (uint8_t)((m << 4) | (Z80.a & 0x0F)));
+            case 5: { uint8_t m = read_data(hl);      /* RLD */
+                      write_data(hl, (uint8_t)((m << 4) | (Z80.a & 0x0F)));
                       Z80.a = (uint8_t)((Z80.a & 0xF0) | (m >> 4));
                       Z80.f = (uint8_t)(szyx(Z80.a) | parity(Z80.a) | (Z80.f & ZF_C));
                       *cyc += 10; break; }
@@ -184,9 +185,9 @@ static void do_ed(unsigned *cyc) {
         int rep = (y & 2) != 0;
         uint16_t bc = (uint16_t)((Z80.b << 8) | Z80.c);
         if (z == 0) {                               /* LDI/LDD/LDIR/LDDR */
-            uint8_t v = z80_read(hl);
+            uint8_t v = read_data(hl);
             uint16_t de = (uint16_t)((Z80.d << 8) | Z80.e);
-            z80_write(de, v);
+            write_data(de, v);
             de = (uint16_t)(de + inc); hl = (uint16_t)(hl + inc); bc--;
             Z80.d = (uint8_t)(de >> 8); Z80.e = (uint8_t)de; set_hl(hl);
             Z80.b = (uint8_t)(bc >> 8); Z80.c = (uint8_t)bc;
@@ -196,7 +197,7 @@ static void do_ed(unsigned *cyc) {
             *cyc += 8;
             if (rep && bc) { Z80.pc -= 2; *cyc += 5; }
         } else if (z == 1) {                        /* CPI/CPD/CPIR/CPDR */
-            uint8_t v = z80_read(hl);
+            uint8_t v = read_data(hl);
             uint8_t r = (uint8_t)(Z80.a - v);
             hl = (uint16_t)(hl + inc); bc--; set_hl(hl);
             Z80.b = (uint8_t)(bc >> 8); Z80.c = (uint8_t)bc;
@@ -209,8 +210,8 @@ static void do_ed(unsigned *cyc) {
             if (rep && bc && r) { Z80.pc -= 2; *cyc += 5; }
         } else {                                    /* INI/OUTI families */
             if (z == 2) { uint8_t v = z80_in((uint16_t)((Z80.b << 8) | Z80.c));
-                          z80_write(hl, v); }
-            else        { z80_out((uint16_t)((Z80.b << 8) | Z80.c), z80_read(hl)); }
+                          write_data(hl, v); }
+            else        { z80_out((uint16_t)((Z80.b << 8) | Z80.c), read_data(hl)); }
             hl = (uint16_t)(hl + inc); set_hl(hl);
             Z80.b--;
             Z80.f = (uint8_t)(szyx(Z80.b) | ZF_N);
@@ -277,19 +278,21 @@ unsigned z80_step(void) {
             break;
         case 2:
             if (!q) switch (p) {
-                case 0: z80_write((uint16_t)((Z80.b<<8)|Z80.c), Z80.a); cyc += 3; break;
-                case 1: z80_write((uint16_t)((Z80.d<<8)|Z80.e), Z80.a); cyc += 3; break;
+                case 0: write_data((uint16_t)((Z80.b<<8)|Z80.c), Z80.a); cyc += 3; break;
+                case 1: write_data((uint16_t)((Z80.d<<8)|Z80.e), Z80.a); cyc += 3; break;
                 case 2: { uint16_t nn = fetch16(); uint16_t h = xget(&x);
-                          z80_write(nn, (uint8_t)h);
-                          z80_write((uint16_t)(nn+1), (uint8_t)(h >> 8)); cyc += 12; break; }
-                default:{ uint16_t nn = fetch16(); z80_write(nn, Z80.a); cyc += 9; break; }
+                          write_data(nn, (uint8_t)h);
+                          write_data((uint16_t)(nn+1), (uint8_t)(h >> 8)); cyc += 12; break; }
+                default:{ uint16_t nn = fetch16(); write_data(nn, Z80.a); cyc += 9; break; }
             } else switch (p) {
-                case 0: Z80.a = z80_read((uint16_t)((Z80.b<<8)|Z80.c)); cyc += 3; break;
-                case 1: Z80.a = z80_read((uint16_t)((Z80.d<<8)|Z80.e)); cyc += 3; break;
+                case 0: Z80.a = read_data((uint16_t)((Z80.b<<8)|Z80.c)); cyc += 3; break;
+                case 1: Z80.a = read_data((uint16_t)((Z80.d<<8)|Z80.e)); cyc += 3; break;
                 case 2: { uint16_t nn = fetch16();
-                          xset(&x, (uint16_t)(z80_read(nn) | (z80_read((uint16_t)(nn+1)) << 8)));
+                          uint16_t v = read_data(nn);
+                          v |= (uint16_t)(read_data((uint16_t)(nn+1)) << 8);
+                          xset(&x, v);
                           cyc += 12; break; }
-                default:{ uint16_t nn = fetch16(); Z80.a = z80_read(nn); cyc += 9; break; }
+                default:{ uint16_t nn = fetch16(); Z80.a = read_data(nn); cyc += 9; break; }
             }
             break;
         case 3: { uint16_t h = xget(&x); uint16_t v = rp(p, h);
@@ -360,10 +363,11 @@ unsigned z80_step(void) {
                       z80_out((uint16_t)((Z80.a << 8) | n), Z80.a); cyc += 7; break; }
             case 3: { uint8_t n = fetch();
                       Z80.a = z80_in((uint16_t)((Z80.a << 8) | n)); cyc += 7; break; }
-            case 4: { uint16_t t = (uint16_t)(z80_read(Z80.sp) | (z80_read((uint16_t)(Z80.sp+1)) << 8));
+            case 4: { uint16_t t = read_data(Z80.sp);
+                      t |= (uint16_t)(read_data((uint16_t)(Z80.sp+1)) << 8);
                       uint16_t h = xget(&x);
-                      z80_write(Z80.sp, (uint8_t)h);
-                      z80_write((uint16_t)(Z80.sp+1), (uint8_t)(h >> 8));
+                      write_data(Z80.sp, (uint8_t)h);
+                      write_data((uint16_t)(Z80.sp+1), (uint8_t)(h >> 8));
                       xset(&x, t); cyc += 15; break; }
             case 5: {   /* EX DE,HL always swaps the REAL HL, never IX/IY */
                       uint8_t t;
@@ -390,39 +394,4 @@ unsigned z80_step(void) {
 out:
     Z80.cycles += cyc;
     return cyc;
-}
-
-unsigned long z80_instructions;   /* for the audio work: instructions retired */
-unsigned long z80_pchist[65536];  /* full PC, to find the exact loop */
-
-void z80_run(uint64_t until) {
-    while (Z80.cycles < until) {
-        /* Checked before every instruction, because the whole point of a level
-           is that the driver can accept it at any moment while it is held. */
-        if (Z80.irq_line) {
-            if (Z80.cycles >= Z80.irq_until) Z80.irq_line = false;
-            else if (Z80.iff1)               z80_irq();
-        }
-        z80_pchist[Z80.pc & 0xFFFF]++;
-        z80_step();
-        z80_instructions++;
-    }
-}
-
-void z80_irq_assert(uint64_t until) {
-    Z80.irq_line  = true;
-    Z80.irq_until = until;
-}
-
-unsigned long z80_irq_taken, z80_irq_dropped;
-
-void z80_irq(void) {
-    if (!Z80.iff1) { z80_irq_dropped++; return; }
-    z80_irq_taken++;
-    Z80.irq_line = false;                 /* acknowledged */
-    Z80.halted = false;
-    Z80.iff1 = Z80.iff2 = false;
-    push16(Z80.pc);
-    Z80.pc = 0x0038;              /* IM 1 is what Mega Drive drivers use */
-    Z80.cycles += 13;
 }

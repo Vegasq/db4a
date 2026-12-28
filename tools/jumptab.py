@@ -10,7 +10,7 @@ Three table formats appear in this ROM:
 The entry count comes from the `cmpi #N,dN / bgt` range guard that precedes the
 dispatch; without one we stop at the first implausible entry.
 """
-import re, struct
+import bisect, re, struct
 
 ROM_END = 0x100000
 MAX_ENTRIES = 512
@@ -41,11 +41,11 @@ def table_format(d, tbl):
 
 def entry_target(d, tbl, kind, i, stride):
     p = tbl + i*stride
-    if p + stride > ROM_END:
+    if p + stride > len(d):
         return None
     if kind == "BRA_B":
         w = struct.unpack(">H", d[p:p+2])[0]
-        if (w & 0xFF00) != 0x6000: return None
+        if (w & 0xFF00) != 0x6000 or (w & 0xFF) == 0: return None
         disp = w & 0xFF
         if disp & 0x80: disp -= 0x100
         return p + 2 + disp
@@ -58,7 +58,6 @@ def entry_target(d, tbl, kind, i, stride):
 
 def find_bound(insns, order, site):
     """Largest index allowed by a `cmpi #N,dN` guard shortly before `site`."""
-    import bisect
     i = bisect.bisect_left(order, site)
     for a in reversed(order[max(0, i-12):i]):
         sz, mn, op = insns[a]
@@ -117,14 +116,23 @@ def enumerate_offsets(insns, order, site, reg):
 
     Returns a sorted list of offsets, or None if the pattern is not present.
     """
-    import bisect
     i = bisect.bisect_left(order, site)
     mask = None
     ops = []
+    next_pc = site
     for a in reversed(order[max(0, i - 10):i]):
         sz, mn, op = insns[a]
+        if a + sz != next_pc:
+            break
+        next_pc = a
         base = mn.split('.')[0]
         parts = [x.strip() for x in op.split(',')]
+        # Both catalog navigators preserve their scaled input in An,
+        # then reuse Dn for coordinates before the indexed jump.
+        if (mn == 'movea.w' and parts[-1] == reg
+                and re.fullmatch(r'd[0-7]', parts[0])):
+            reg = parts[0]
+            continue
         if base == 'andi' and len(parts) == 2 and parts[1] == reg:
             m = RE_ANDI.match(op.strip())
             if m:
@@ -136,6 +144,8 @@ def enumerate_offsets(insns, order, site, reg):
                 ops.append((base, int(m.group(1), 16)))
         elif base == 'add' and len(parts) == 2 and parts[0] == reg and parts[1] == reg:
             ops.append(('lsl', 1))
+        elif parts[-1] == reg or base in ('jmp', 'bra', 'jsr', 'bsr', 'rts'):
+            break
     if mask is None or not (0 < mask <= 0xFFFF):
         return None
 
@@ -160,22 +170,50 @@ def enumerate_offsets(insns, order, site, reg):
         offsets.add(v)
     return sorted(offsets)
 
-def resolve(d, insns, order, site, op_str, md=None):
-    """Return (table_addr, kind, [targets]) for one dispatch site, or None."""
+def resolve(d, insns, order, site, op_str, md=None, observed=()):
+    """Return base, kind, targets, inclusive bound and executable slots, or None."""
     m = RE_DISPATCH.match(op_str.strip())
     if not m:
         return None
     tbl = int(m.group(1), 16)
-    if not (0 <= tbl < ROM_END):
+    if not (0 <= tbl <= len(d) - 2) or tbl & 1:
         return None
+    reg = m.group(2)
+    # MOVE.W table(PC,index),index replaces the masked index with an
+    # offset. The words being read are data, never executable slots.
+    load = insns.get(site - 4)
+    loaded = (load is not None and load[:2] == (4, "move.w") and
+              load[2] in (f"${tbl:x}(pc, {reg}.w), {reg}", f"${tbl:x}(pc, {reg}.l), {reg}"))
+
+    # MOVEA.L #target,An / SUBA.L #base,An / JMP base(PC,An.L).
+    # The arithmetic computes one destination, without any table read.
+    if reg.startswith('a') and insns.get(site - 6) == (6, 'suba.l', f'#${tbl:x}, {reg}'):
+        init = insns.get(site - 12)
+        if init and init[:2] == (6, 'movea.l'):
+            imm = re.fullmatch(r'#\$([0-9a-f]+), ' + reg, init[2])
+            if imm:
+                target = int(imm.group(1), 16)
+                if target < len(d) and not target & 1:
+                    return tbl, "CONSTANT", [target], None, []
     kind, stride = table_format(d, tbl)
+    if loaded:
+        kind, stride = "OFFSET", 2
     bound = find_bound(insns, order, site)
     limit = (bound + 1) if bound is not None else MAX_ENTRIES
+    offs = None if loaded else enumerate_offsets(insns, order, site, reg)
+    if kind == "OFFSET" and offs and len(offs) <= 64:
+        slots = [tbl + off for off in offs]
+        if all(t < len(d) and not t & 1 and (md is None or probe_valid(md, d, t))
+               for t in slots):
+            return tbl, "INLINE", [], None, slots
 
     targets = []
+    first_arm = len(d)
     for i in range(min(limit, MAX_ENTRIES)):
+        if bound is None and tbl + i * stride >= first_arm:
+            break
         t = entry_target(d, tbl, kind, i, stride)
-        if t is None or not (0 <= t < ROM_END) or (t & 1):
+        if t is None or not (0 <= t < len(d)) or (t & 1):
             break
         # a target inside the table itself means we ran past the end
         if bound is None and tbl <= t < tbl + (i+1)*stride:
@@ -187,6 +225,8 @@ def resolve(d, insns, order, site, op_str, md=None):
             if md is not None and not probe_valid(md, d, t):
                 break
         targets.append(t)
+        if t > tbl:
+            first_arm = min(first_arm, t)
 
     # For a table of branch instructions the CPU jumps INTO the table: the
     # dispatch lands on the slot, which then branches onward. So each slot
@@ -197,16 +237,14 @@ def resolve(d, insns, order, site, op_str, md=None):
     slots = []
     if kind in ("BRA_B", "BRA_W"):
         slots = [tbl + i * stride for i in range(len(targets))]
-    else:
-        # Not a recognisable branch table. If the index is mask-bounded, the
-        # reachable offsets can be enumerated exactly, and each is a slot the
-        # dispatch jumps directly into.
-        m = RE_DISPATCH.match(op_str.strip())
-        if m:
-            offs = enumerate_offsets(insns, order, site, m.group(2))
-            if offs is not None and len(offs) <= 64:
-                cand = [tbl + o for o in offs]
-                if md is not None:
-                    cand = [c for c in cand if probe_valid(md, d, c)]
-                slots = cand
+        # The last cases can enter a body through a padding NOP or
+        # directly. Require separate index evidence for each landing.
+        end = len(targets) * stride
+        while (bound is None and tbl + end + 2 <= len(d)
+               and (end in (offs or ()) or tbl + end in observed)
+               and (md is None or probe_valid(md, d, tbl + end))):
+            slots.append(tbl + end)
+            if stride != 2 or d[tbl + end:tbl + end + 2] != b'\x4e\x71':
+                break
+            end += stride
     return (tbl, kind, targets, bound, slots)

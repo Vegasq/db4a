@@ -1,0 +1,136 @@
+# Additional entry points in the European ROM. Append to the REA replay
+# and menu TSVs. These are static findings, never observations of execution.
+# Alternate sound commands bracketing the masked read at 001766.
+0x00175C	function
+0x001766	function
+0x001788	function
+# Radar coordinate clamp and sprite visibility, preceding 004F00 and 005008.
+0x004EF2	function
+0x004FF2	function
+# Map pattern rows and two-word video command preceding 007D00 and 01FFFC.
+0x007C88	function
+0x01FFE8	function
+# Sound wrappers with the same frame opener, command ring and return.
+0x001682	function
+0x00168A	function
+0x001698	function
+0x0016B4	function
+0x0016BC	function
+0x0016C4	function
+0x0016E2	function
+0x0016EA	function
+0x0016F2	function
+0x0016FA	function
+0x00171E	function
+0x001726	function
+0x00172E	function
+0x02DDBE	function
+# Video counters, frame waits, VDP and sprite adapters in gaps between callers.
+0x00045C	function
+0x0004C0	function
+0x0007E0	function
+0x0007F0	function
+0x00438A	function
+0x0043E6	function
+0x00472A	function
+0x0049C4	function
+0x019A28	function
+# String length, word offsets, buffer base and three endian conversions.
+0x000F94	function
+0x004A04	function
+0x004A62	function
+0x004AB4	function
+0x004AC0	function
+0x004ACA	function
+# Radar and tile queries. The four-word direction ABI joins at 011554.
+0x004628	function
+0x004E06	function
+0x0050F4	function
+0x01154E	function
+0x011616	function
+0x024AC8	function
+# Starport order removal, HUD reset and swap, input waits.
+0x0092B8	function
+0x00A662	function
+0x00A67A	function
+0x02568C	function
+0x0271C8	function
+# Building, house, team and unit list resets and team removal.
+0x00B840	function
+0x02281A	function
+0x02DE6A	function
+0x04320C	function
+0x02E020	function
+# Signed remainder. LEA at 049C62 selects an A0 continuation.
+0x049C1C	function
+0x049C68	code
+# Palette, rectangle operations, vector arithmetic and random byte.
+0x00057A	function
+0x000788	function
+0x000A3C	function
+0x000AB0	function
+0x000AFE	function
+0x000B8E	function
+0x000E84	function
+# Region diagnostic formatter. The caller loads the glyph callback in A2.
+0x002700	function
+# Map redraw helpers and footprint search, tile recursion and packing.
+0x005B54	function
+0x005C8C	function
+0x00F05A	function
+0x016A68	function
+0x016B74	function
+# Choice panel, tile transfers, line writers and linked sprites.
+0x01FC48	function
+0x01FCE4	function
+0x01FD2C	function
+0x01FD98	function
+0x01FE5E	function
+0x01FEE0	function
+0x020024	function
+0x0200AE	function
+0x0200D2	function
+0x02017A	function
+0x022004	function
+0x023EFC	function
+# Formatting adapters calling 04935C.
+0x0491A4	function
+0x049230	function
+0x04924C	function
+0x049268	function
+0x0492CA	function
+# Alternate sprite accessors and the second region warning path.
+0x001082	function
+0x0013CE	function
+0x0013DC	function
+0x0013EE	function
+0x001E36	function
+# Unreferenced packed-argument skip inside the diagnostic formatter.
+0x00279C	code
+# RAM clear adapter, sprite storage pointer and GETC trap.
+0x004300	function
+0x0047CA	function
+0x0047D8	function
+# Adjacent zero-return stubs around the input helpers.
+0x004C4A	function
+0x004C4E	function
+0x004C52	function
+0x004CB6	function
+0x004CBA	function
+# Alternate map scroll, shared horizontal and vertical redraw helpers.
+0x007A2A	function
+0x007A4C	code
+# Catalog timer, HUD bounds, script result and direction arithmetic.
+0x0085EC	function
+0x00A5AC	function
+0x0110FE	function
+0x012A7C	function
+0x02E2EE	function
+# Action name lookup and string operations immediately before the second header.
+0x0130B0	function
+0x0299E4	function
+0x029A34	function
+0x029A80	function
+# Sound adapters immediately following the second driver copy.
+0x02DC8C	function
+0x02DC92	function

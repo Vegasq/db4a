@@ -33,9 +33,15 @@ typedef struct {
 } z80_t;
 
 extern z80_t Z80;
+extern unsigned long z80_pc_hits[0x2000];
+extern int z80_profiling;
 
 void     z80_reset(void);
 unsigned z80_step(void);              /* execute one instruction, return cycles */
+/* The normal core remains available as the single-instruction reference.
+ * The optional observer only sees data accesses, excluding opcode fetches. */
+extern unsigned (*z80_run_step)(void);
+extern void (*z80_observe_data)(bool write, uint16_t address, uint8_t value);
 void     z80_run(uint64_t until);     /* run until Z80.cycles >= until */
 void     z80_irq_assert(uint64_t until);  /* hold INT until this Z80 cycle */
 

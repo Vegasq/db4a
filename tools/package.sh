@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 #
-# Package a build somebody else can run: the game, the ROM it needs, and a
-# settings file, in one self-contained folder.
+# Package the linked game and settings in one folder.
 #
 # The folder is deliberately not the build tree. A tester gets a launcher that
 # does not care where the folder ends up, a db4a.conf they can edit, and a
@@ -11,9 +10,7 @@
 #   ./tools/package.sh              -> build/dist/db4a-<branch>-<sha>/
 #   ./tools/package.sh -t           -> ... and the same as a .tar.gz
 #
-# The package contains the cartridge. That is the point of it, and it is also
-# why the default output lives under build/, which is gitignored: ground rule 1
-# is that a ROM never reaches the repository.
+# The executable includes extracted game data. Keep generated builds ignored.
 set -euo pipefail
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
@@ -31,11 +28,8 @@ case $(uname -s) in
     *)                    host=unix;    exe= ;;
 esac
 
-ROM_DEFAULT='roms/Dune-The-Battle-for-Arrakis_Genesis_EN/Dune - The Battle for Arrakis (E).bin'
-ROM_SHA=133cc86b43afe133fc9c9142b448340c17fa668e
-
 out=build/dist
-rom=$ROM_DEFAULT
+rom=
 name=
 tarball=0
 force=0
@@ -46,13 +40,12 @@ usage() {
 usage: tools/package.sh [options]
 
   -o DIR      where to put the package     (default build/dist)
-  -r ROM      the cartridge to ship        (default the Makefile's)
+  -r ROM      extract fresh inputs from ROM when building
   -n NAME     package folder name          (default db4a-<branch>-<sha>)
   -t          also write an archive beside the folder
               (NAME.tar.gz, or NAME.zip when packaging on Windows)
   -B          do not build; package whatever is already in build/
-  -f          package anyway when the ROM is not the known-good dump,
-              or when the output would land in a tracked part of the repo
+  -f          allow an output directory inside the tracked tree
   -h          this message
 USAGE
 }
@@ -71,12 +64,11 @@ while getopts ':o:r:n:tBfh' opt; do
     esac
 done
 
-[ -f "$rom" ] || die "no ROM at: $rom
-  pass one with -r, or put the dump where the Makefile expects it."
+if [ -n "$rom" ] && [ "$dobuild" = 0 ]; then
+    die "-r is a build option and cannot be combined with -B"
+fi
 
-# Ground rule 1, enforced rather than trusted: refuse to write a ROM anywhere
-# git might pick it up. build/ and roms/ are gitignored; outside the checkout
-# is the tester's business.
+# Linked programs still contain the original art and game data.
 case $out in
     /*) abs_out=$out ;;
     *)  abs_out=$root/$out ;;
@@ -85,22 +77,13 @@ case "$abs_out/" in
     "$root"/*)
         rel=${abs_out#"$root"/}
         if ! git check-ignore -q "$rel" 2>/dev/null; then
-            [ "$force" = 1 ] || die "refusing to write a ROM to $rel: git does not ignore it.
+            [ "$force" = 1 ] || die "refusing to write a game package to $rel: git does not ignore it.
   Use build/dist, somewhere outside the checkout, or -f if you are sure."
-            echo "warning: $rel is not gitignored and will contain the ROM" >&2
+            echo "warning: $rel is not gitignored and will contain extracted data" >&2
         fi ;;
 esac
 
 mkdir -p "$out"
-
-sha=$(sha1sum "$rom" | cut -d' ' -f1)
-if [ "$sha" != "$ROM_SHA" ]; then
-    [ "$force" = 1 ] || die "that is not the known-good dump.
-  want $ROM_SHA
-  got  $sha
-  Every measurement in this project is against the (E) cartridge. -f overrides."
-    echo "warning: packaging an unverified ROM ($sha)" >&2
-fi
 
 branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo detached)
 commit=$(git rev-parse --short HEAD)
@@ -110,26 +93,28 @@ git diff --quiet HEAD 2>/dev/null || dirty=-dirty
 
 if [ "$dobuild" = 1 ]; then
     echo "== building"
+    if [ -n "$rom" ]; then
+        make ROM="$rom" assets
+    fi
     make all
 fi
-[ -x "build/db4a-sdl$exe" ] || die "build/db4a-sdl$exe is missing -- run without -B"
+[ -x "build/db4a-port-sdl$exe" ] || die "build/db4a-port-sdl$exe is missing -- run without -B"
 
 dest=$out/$name
 echo "== packaging $dest"
 rm -rf "$dest"
 mkdir -p "$dest/report"
 
-cp "build/db4a-sdl$exe" "$dest/db4a$exe"
-cp "$rom" "$dest/dune.bin"
+cp "build/db4a-port-sdl$exe" "$dest/db4a$exe"
 
 if [ "$host" = windows ]; then
     # SDL2 is the only DLL the binary needs that Windows does not already have,
     # and SDL2.dll itself pulls in nothing further from mingw64 -- so this one
     # file makes the package self-contained. Found through ldd rather than
     # hardcoded, so a different MSYS2 prefix still works.
-    dll=$(ldd "build/db4a-sdl$exe" | awk '/[Ss][Dd][Ll]2\.dll/ {print $3; exit}')
-    [ -n "${dll:-}" ] && [ -f "$dll" ] || die "cannot find SDL2.dll for build/db4a-sdl$exe
-  ldd said: $(ldd "build/db4a-sdl$exe" | grep -i sdl2 || echo '(nothing)')"
+    dll=$(ldd "build/db4a-port-sdl$exe" | awk '/[Ss][Dd][Ll]2\.dll/ {print $3; exit}')
+    [ -n "${dll:-}" ] && [ -f "$dll" ] || die "cannot find SDL2.dll for build/db4a-port-sdl$exe
+  ldd said: $(ldd "build/db4a-port-sdl$exe" | grep -i sdl2 || echo '(nothing)')"
     cp "$dll" "$dest/SDL2.dll"
 fi
 
@@ -159,9 +144,7 @@ rem   play.bat 4               a bigger window (the number is a pixel scale)
 rem   play.bat --record        play, and save your inputs to report\
 rem   play.bat --replay FILE   play a recording back
 rem
-rem db4a.exe needs the cartridge named on its command line, which is the whole
-rem reason this file exists -- double-clicking the .exe would show its usage
-rem and quit.
+rem The executable also runs directly without the launcher.
 setlocal EnableExtensions
 rem %~dp0 is captured before any shift, because shift moves %0 too, and it is
 rem used to launch the exe by full path: a console with
@@ -178,7 +161,7 @@ if "%DB4A_SEEDS%"=="" set "DB4A_SEEDS=report\seeds.txt"
 
 if /i "%~1"=="--record" goto record
 if /i "%~1"=="--replay" goto replay
-"%HERE%db4a.exe" dune.bin %*
+"%HERE%db4a.exe" %*
 goto :eof
 
 :record
@@ -186,7 +169,7 @@ shift
 for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "stamp=%%t"
 set "DB4A_RECORD=report\session-%stamp%.txt"
 echo recording to %DB4A_RECORD% -- send it back with report\ if you hit a bug
-"%HERE%db4a.exe" dune.bin %1 %2 %3
+"%HERE%db4a.exe" %1 %2 %3
 goto :eof
 
 :replay
@@ -197,7 +180,7 @@ if "%~1"=="" (
 )
 set "DB4A_REPLAY=%~1"
 shift
-"%HERE%db4a.exe" dune.bin %1 %2 %3
+"%HERE%db4a.exe" %1 %2 %3
 LAUNCHER
 else
 cat > "$dest/play.sh" <<'LAUNCHER'
@@ -208,7 +191,7 @@ cat > "$dest/play.sh" <<'LAUNCHER'
 #   ./play.sh --record        play, and save your inputs to report/
 #   ./play.sh --replay FILE   play a recording back
 #
-# Anything else is passed to the game (a second argument is the window scale).
+# Anything else is passed to the game (the optional argument is the window scale).
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$here"
@@ -233,14 +216,14 @@ case "${1:-}" in
         shift
         rec="report/session-$(date +%Y%m%d-%H%M%S).txt"
         echo "recording to $rec -- send it back with report/ if you hit a bug"
-        DB4A_RECORD="$rec" exec ./db4a dune.bin "$@" ;;
+        DB4A_RECORD="$rec" exec ./db4a "$@" ;;
     --replay)
         shift
         [ $# -ge 1 ] || { echo "usage: ./play.sh --replay FILE" >&2; exit 2; }
         rep=$1; shift
-        DB4A_REPLAY="$rep" exec ./db4a dune.bin "$@" ;;
+        DB4A_REPLAY="$rep" exec ./db4a "$@" ;;
     *)
-        exec ./db4a dune.bin "$@" ;;
+        exec ./db4a "$@" ;;
 esac
 LAUNCHER
 chmod +x "$dest/play.sh"
@@ -256,15 +239,14 @@ built     $(date -u '+%Y-%m-%d %H:%M:%S UTC')
 host      $(uname -srm)
 compiler  $(${CC:-cc} --version 2>/dev/null | head -1)
 
-binary    sha1 $(sha1sum "build/db4a-sdl$exe" | cut -d' ' -f1)
-cartridge sha1 $sha
-          from $(basename "$rom")
+binary    sha1 $(sha1sum "build/db4a-port-sdl$exe" | cut -d' ' -f1)
+assets    linked into the executable
 
 Links against SDL2 at run time:
 $(if [ "$host" = windows ]; then
       echo "  SDL2.dll, shipped in this folder -- sha1 $(sha1sum "$dest/SDL2.dll" | cut -d' ' -f1)"
   else
-      ldd build/db4a-sdl 2>/dev/null | grep -i sdl | sed 's/^[[:space:]]*/  /' || echo '  (ldd unavailable)'
+      ldd build/db4a-port-sdl 2>/dev/null | grep -i sdl | sed 's/^[[:space:]]*/  /' || echo '  (ldd unavailable)'
   fi)
 EOF
 
@@ -272,14 +254,10 @@ cat > "$dest/README.txt" <<'EOF'
 db4a -- Dune: The Battle for Arrakis, rebuilt as a native program
 ================================================================
 
-This is not an emulator running a ROM. The cartridge's 68000 code has been
-translated to C ahead of time and compiled into the program next to this file;
-`dune.bin` is here because that code still reads its own graphics, maps and
-sound data out of the cartridge.
-
+The native game includes its graphics, maps, scripts and sound data.
+No separate cartridge file is required.
 
 @RUNNING@
-
 
 Controls
 --------
@@ -368,9 +346,7 @@ this folder -- SDL2.dll is here, and there is nothing to install.
     play.bat --record        play, and write your inputs to report/
     play.bat --replay FILE   play a recorded session back
 
-db4a.exe is the game itself, but it wants the cartridge named on its command
-line, so double-clicking it shows a usage message and quits. play.bat is the
-way in.'
+You can also run db4a.exe directly.'
 else
     play='./play.sh'
     running='Running it

@@ -10,6 +10,7 @@
  * loop's local variable rather than in the CPU struct.
  */
 #include "savestate.h"
+#include "hal.h"
 #include "m68k.h"
 #include "vdp.h"
 #include "z80.h"
@@ -18,7 +19,6 @@
 #include <stdio.h>
 #include <string.h>
 
-void *hal_ram_state(size_t *len);
 void *hal_z80_ram_state(size_t *len);
 size_t hal_z80_bus_size(void);
 void hal_z80_bus_save(void *p);

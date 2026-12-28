@@ -16,8 +16,6 @@ usage: playthrough.py [scenario] [--frames N] [--keep-ppm]
 import os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROM  = os.path.join(ROOT, "roms", "Dune-The-Battle-for-Arrakis_Genesis_EN",
-                    "Dune - The Battle for Arrakis (E).bin")
 OUT  = os.path.join(ROOT, "build", "play")
 
 def mash(button, gap, count):
@@ -233,7 +231,7 @@ def main(argv):
           % (name, len(presses), len(shots), total, total / 50.0))
     print("  inputs: %s" % env['DB4A_PRESS'])
 
-    r = subprocess.run([os.path.join(ROOT, "build", "db4a"), ROM, str(total)],
+    r = subprocess.run([os.path.join(ROOT, "build", "db4a-port"), str(total)],
                        env=env, capture_output=True, text=True)
     out = r.stdout + r.stderr
 

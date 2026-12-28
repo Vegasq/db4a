@@ -3,19 +3,41 @@
 A native rebuild of **Dune: The Battle for Arrakis** (Mega Drive, 1993), for
 Linux and Windows.
 
-Not an emulator running a ROM in a generic machine — the game's 68000 code is
-statically recompiled into C, compiled into the executable, and linked against
-an SDL2 hardware layer. The result is a single native binary that plays the
-game.
+**The game runs without a cartridge file.** The default build links the
+native gameplay and sound code with the extracted game resources.
+After building, the SDL executable needs SDL2. You can run it from a
+directory containing just the executable.
 
-```
-$ make
-$ make play
+```sh
+make
+make play
+# Or launch directly with an optional window scale
+./build/db4a-port-sdl 3
 ```
 
-**The cartridge is included in this repository**, because the build cannot run
-without it: the game's 68000 code is translated from the ROM at build time. See
-[Legal](#legal) for what that means and how to ask for its removal.
+A fresh build extracts data from the supplied European cartridge once.
+Keep `build/assets/` or set `ASSET_DIR` to reuse an extraction without the
+ROM. The executable still contains original artwork, scripts and audio
+data. See [Legal](#legal).
+
+Open `build/assets/index.html` locally.
+The catalog connects scenes, portraits, units, terrain, structures, tutorials
+and construction pictures to their editable PNGs. The house-selection
+background and 33 catalog pictures can each be edited as one indexed PNG.
+[Building from extracted assets](docs/assets.md)
+shows how to keep your own work separate, review it with
+`make preview-art ART=art` and run it with `make play-port ART=art`.
+
+The [harvester workflow](docs/assets.md#edit-the-harvester) gives you
+separate body and dust sheets and previews all 24 poses in each house's
+colors. To see health and spice cargo above visible friendly units, run
+`DB4A_UNIT_BARS=1 make play-port` or set `unit_bars = 1` in `db4a.conf`.
+The overlay defaults to off and leaves simulation and save data unchanged.
+
+For a headless run, use `./build/db4a-port 600` for 600 frames.
+`make play-reference` runs the original ROM-backed implementation for
+comparison. [Standalone build details](docs/assets.md#standalone-executables)
+explain which resources are linked and what still uses legacy pointers.
 
 ---
 
@@ -95,11 +117,12 @@ Linux, macOS and Windows; CI builds and tests all three.
 Developed on Fedora 44; any distribution with these packages should work:
 
 ```bash
-sudo dnf install -y python3-capstone binutils-m68k-linux-gnu asl SDL2-devel
+sudo dnf install -y python3-capstone python3-pillow binutils-m68k-linux-gnu asl SDL2-devel
 ```
 
 | Package | Used for |
 |---|---|
+| `python3-pillow` | Extracting artwork and linking game data |
 | `python3-capstone` | 68000 disassembly during code discovery |
 | `binutils-m68k-linux-gnu` | cross-checking capstone's output |
 | `asl` | 68k assembler, for round-tripping experiments |
@@ -109,7 +132,7 @@ sudo dnf install -y python3-capstone binutils-m68k-linux-gnu asl SDL2-devel
 
 ```bash
 brew install sdl2
-python3 -m pip install capstone
+python3 -m pip install capstone pillow
 ```
 
 ### Windows
@@ -127,17 +150,13 @@ pacman -S --needed make diffutils coreutils \
 
 capstone and Pillow come from `pacman`, never `pip`: pip has no wheel for
 MSYS2's Python, so it falls back to building capstone from source, wants
-cmake, and then fails looking for a DLL it never produced. `diffutils` (for
-`cmp`) and Pillow are used only by the `check-*` targets -- `make` itself
-needs neither.
+cmake, and then fails looking for a DLL it never produced. Pillow is required for the asset tools. Some test
+targets also use `cmp` from `diffutils`.
 
-Two things look wrong and are not. `make` writes `build/db4a.exe` and
-`build/db4a-sdl.exe`, because GCC appends the suffix; both `make` and the
-MSYS2 shell resolve the names the Makefile uses to those files, so nothing
-needs changing. And `db4a-sdl.exe` is linked into the Windows GUI subsystem,
-because SDL2's own pkg-config adds `-mwindows` -- so the start-up banner and
-the `DB4A_LOG_*` diagnostics reach a pipe or a file, as they do from the
-MINGW64 shell, but not a bare `cmd.exe` window.
+The MSYS2 build produces `build/db4a-port.exe` and
+`build/db4a-port-sdl.exe`. The graphical program links against the
+Windows GUI subsystem. Redirect its diagnostics to a file or run it
+from the MINGW64 shell to see the startup banner.
 
 ### The ROM
 
@@ -153,10 +172,9 @@ size  1048576
 sha1  133cc86b43afe133fc9c9142b448340c17fa668e
 ```
 
-The build reads it to generate code, and the binary loads it at runtime rather
-than baking it in. If it is ever removed from this repository (see
-[Legal](#legal)), put your own legally obtained dump at that exact path and
-everything works again -- the path and the SHA-1 are all the build cares about.
+First extraction, reference builds and comparisons use this file.
+The standalone executables run without it. An extraction from before
+the linked build needs a one-time refresh with `make assets`.
 
 Everything *derived* from the cartridge is still gitignored: framebuffers, RAM
 dumps, save states, audio captures and packaged builds, every one of them
@@ -260,20 +278,22 @@ make dist              # -> build/dist/db4a-<branch>-<sha>/
 make dist DIST=-t      # ... and the same folder as a .tar.gz
 ```
 
-Builds, then collects the game, the cartridge it reads its data from, and a
-`db4a.conf` into one folder that runs from anywhere: `./play.sh`. It also
-carries a `BUILD.txt` naming the exact commit and binary, and a `report/`
-directory for the two things worth sending back -- `./play.sh --record` writes
-a session there, and an unknown PC appends itself to `report/seeds.txt`.
-
-The package contains the ROM, which is why it is built into `build/` and why
-`tools/package.sh` refuses an output path git does not ignore.
+The folder contains the linked game, a launcher, settings and a
+`BUILD.txt` identifying the binary. Run `./play.sh` on Linux or
+`play.bat` on Windows. The launcher accepts `--record` and
+`--replay FILE`. The package includes game data inside the executable.
+Keep the output under an ignored directory such as `build/dist/`.
 
 ---
 
 ## How it works
 
-**Static recompilation.** 68000 basic blocks are translated to generated C
+**Standalone game.** The native C implementations use the verified
+entry index and [linked data](src/game_data.c). A missing resource
+reports its address and the calling routine. The game has no fallback
+to a generated CPU implementation or external image.
+
+**Reference build.** 68000 basic blocks are translated to generated C
 functions, each returning the next PC, driven by a flat dispatch loop in
 `src/dispatch.c`. Indirect transfers are computed return values rather than
 nested calls, so the C stack never grows.
@@ -368,9 +388,9 @@ This project is unaffiliated with any of them, and is a technical exercise in
 binary translation.
 
 **The repository includes a copy of the cartridge**, at
-`roms/Dune-The-Battle-for-Arrakis_Genesis_EN/`. It is here for one reason: the
-build translates the ROM's 68000 code into C, so without it the project cannot
-be built at all — not from a clean checkout, and not in CI. Nothing about the
+`roms/Dune-The-Battle-for-Arrakis_Genesis_EN/`. Initial resource extraction,
+disassembly and reference tests use it. The standalone game contains
+derived data and runs without a separate copy of the ROM. Nothing about the
 game's age changes who owns it, and no claim is made here that including it is
 permitted.
 

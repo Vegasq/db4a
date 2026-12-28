@@ -1,0 +1,230 @@
+# REA Ghidra analysis of the European db4a image, SHA-256
+# 31979d1d9a5d6fe5c9ae95f3cfc1dd6f9f51e9e075268bb8a9f9ca57da847547
+# Includes the three base seeds. Use alone. See docs/decompilation.md.
+0x200	function	CartridgeReset
+0x17F4	function	Level6VBlank
+0x1108A	function	ScriptDivideByFive
+
+# Called by JSR/BSR in a replay and absent from the three-seed inventory.
+0x005E26	function
+0x00608E	function
+0x006712	function
+0x006D0C	function
+0x007468	function
+0x007504	function
+0x0075B0	function
+0x00764E	function
+0x00B540	function
+0x00C652	function
+0x0112C4	function
+0x0112EE	function
+0x019E0A	function
+0x0246E0	function
+0x024724	function
+0x024812	function
+0x025AFE	function
+0x025B8C	function
+0x02E520	function
+0x02E52C	function
+0x044358	function
+0x0446C4	function
+0x044F78	function
+0x0457C2	function
+0x045A88	function
+0x045A8A	function
+
+# Observed indexed jumps. Keep these as code within routines.
+# From $0061EC
+0x0061F0	code
+0x0061F4	code
+0x0061F8	code
+0x006200	code
+0x006204	code
+0x006208	code
+0x006210	code
+0x006214	code
+0x006218	code
+# From $006E74
+0x006E78	code
+0x006E7C	code
+0x006E80	code
+0x006E88	code
+0x006E8C	code
+0x006E90	code
+0x006E98	code
+0x006E9C	code
+0x006EA0	code
+0x006EA8	code
+0x006EB0	code
+# From $00847A
+0x00847E	code
+0x008482	code
+0x008486	code
+0x00848E	code
+0x008492	code
+# From $00852A
+0x00852E	code
+0x008530	code
+0x008534	code
+# From $009786
+0x00978A	code
+0x00978E	code
+0x009792	code
+0x009796	code
+# From $00AD56
+0x00AD80	code
+0x00ADAA	code
+0x00ADB4	code
+# From $00D67E
+0x00D77A	code
+0x00DB1A	code
+# From $00DC80
+0x00DC98	code
+0x00DD66	code
+# From $00DF1E
+0x00DF5E	code
+# From $00DF76
+0x00E256	code
+# From $00DFEA
+0x00E022	code
+# From $00E03E
+# From $00F202
+0x00F21A	code
+0x00F222	code
+# From $00FEB2
+0x00FEC8	code
+0x0101D0	code
+0x010398	code
+# From $010ABA
+0x010B02	code
+0x010B8A	code
+0x010B9A	code
+# From $0122F0
+0x012300	code
+0x012334	code
+0x012436	code
+0x01248A	code
+# From $016212
+0x01622C	code
+0x016238	code
+0x016244	code
+0x016254	code
+0x01625C	code
+0x01626A	code
+0x016278	code
+# From $01643A
+0x016450	code
+0x016464	code
+0x016478	code
+0x01648A	code
+0x016492	code
+0x01649A	code
+0x0164C2	code
+0x0164EA	code
+0x0164F2	code
+# From $016F40
+0x016F8E	code
+0x016FAE	code
+0x017036	code
+0x017050	code
+0x017070	code
+0x01709E	code
+0x0170C6	code
+0x017142	code
+0x01715E	code
+0x01718E	code
+0x0171B4	code
+0x0171C0	code
+0x0171CC	code
+0x0171F0	code
+0x01721E	code
+0x017270	code
+# From $01729C
+0x0172E8	code
+0x0172FA	code
+0x01730C	code
+0x01731A	code
+0x017326	code
+0x017332	code
+0x01733E	code
+0x01734A	code
+0x017356	code
+0x01735A	code
+0x01735E	code
+# From $01AD8E
+0x01AE40	code
+# From $01F76C
+0x01F77A	code
+0x01F79C	code
+0x01F7BE	code
+# From $01FA70
+0x01FA96	code
+0x01FAE4	code
+0x01FAEA	code
+0x01FB8E	code
+0x01FB98	code
+# From $028FFC
+0x029022	code
+# From $02E186
+0x02E18C	code
+0x02E18E	code
+0x02E190	code
+# From $02E206
+0x02E20C	code
+0x02E20E	code
+0x02E210	code
+# From $02E266
+0x02E26C	code
+0x02E26E	code
+0x02E270	code
+# From $02E30A
+0x02E30E	code
+0x02E310	code
+0x02E312	code
+0x02E314	code
+# From $02E35E
+0x02E362	code
+0x02E364	code
+0x02E366	code
+# From $044A1E
+0x044AE4	code
+# From $04503A
+0x045066	code
+0x04508E	code
+0x0450AC	code
+0x0450CC	code
+0x0450F4	code
+0x045104	code
+0x045142	code
+0x045152	code
+0x045160	code
+0x04518E	code
+0x0451F4	code
+0x045210	code
+0x045248	code
+# From $0483AC
+0x048490	code
+# From $049D4C
+0x049D64	code
+0x049D66	code
+0x049D68	code
+0x049D6A	code
+0x049D6C	code
+0x049D6E	code
+0x049D70	code
+# From $049E26
+0x049E3C	code
+0x049E3E	code
+0x049E40	code
+0x049E42	code
+0x049E44	code
+0x049E46	code
+0x049E48	code
+0x049E4A	code
+# From $049E9C
+0x049EB4	code
+0x049EB6	code
+0x049EB8	code
+0x049EBA	code
+0x049EBC	code
+0x049EBE	code

@@ -36,14 +36,16 @@ native_fn native_lookup(uint32_t pc);
 /* Non-zero unless DB4A_NATIVE=0. Resolved once. */
 int native_active(void);
 
-/* DB4A_NATIVE=check: run both implementations on every call and diff the whole
- * of RAM, the cycle count and the exit PC. The cartridge's result is the one
- * kept, so a checked run is still a faithful run. */
+/* Compare each faithful block's CPU, cycle count, exit, RAM and any
+ * recorded bus operations with its generated reference. The check mode
+ * tracks written RAM pages. Check-full compares all 64 KiB every time.
+ * Both modes leave the reference result live. */
 int native_checking(void);
 
 /* 0 for an override that deliberately differs from the cartridge, so the
  * equivalence checker skips it. */
 int native_faithful_only(uint32_t pc);
 extern unsigned long native_mismatches;
+extern unsigned long native_checks;
 
 #endif

@@ -3,6 +3,7 @@
    see what the ROM asks for. Replaced by hal_mem.c / hal_vdp.c at M2. */
 #include "m68k.h"
 #include "hal.h"
+#include "native_bus.h"
 #include "psg.h"
 #include "ym2612.h"
 #include "vdp.h"
@@ -13,8 +14,19 @@
 
 m68k_t CPU;
 
+#ifdef DB4A_LINKED
+#include "game_data.h"
+#else
 static const uint8_t *rom;
 static size_t rom_len;
+void hal_set_rom(const uint8_t *d, size_t n) { rom = d; rom_len = n; }
+#endif
+#ifdef DB4A_ASSET_AUDIT
+void asset_read(uint32_t pc, uint32_t address, unsigned bytes);
+#define TRACK_ROM(a, n) asset_read(m68k_cur_block, (a), (n))
+#else
+#define TRACK_ROM(a, n) ((void)0)
+#endif
 static uint8_t ram[0x10000];        /* $FF0000-$FFFFFF, mirrored */
 uint8_t hal_z80_read68k(uint32_t a);
 void    hal_z80_write68k(uint32_t a, uint8_t v);
@@ -26,17 +38,42 @@ static int is_z80(uint32_t a) {
 }
 
 unsigned long hal_io_reads, hal_io_writes;
-extern uint32_t m68k_cur_block;
+int hal_native_shadow;
 static void watch_check(uint32_t a, uint32_t v, int width);
 int hal_log_io;
 
-void hal_set_rom(const uint8_t *d, size_t n) { rom = d; rom_len = n; }
-void hal_reset_ram(void) { memset(ram, 0, sizeof ram); }
+uint8_t *native_ram_checkpoint;
+uint64_t native_ram_pages;
+_Static_assert(sizeof ram == CHECK_PAGE * 64, "RAM snapshot bitmap size");
+
+static inline void checkpoint_page(uint16_t offset) {
+    unsigned page = offset / CHECK_PAGE;
+    uint64_t mask = UINT64_C(1) << page;
+    if (!(native_ram_pages & mask)) {
+        unsigned start = page * CHECK_PAGE;
+        memcpy(native_ram_checkpoint + start, ram + start, CHECK_PAGE);
+        native_ram_pages |= mask;
+    }
+}
+
+static void checkpoint_all(void) {
+    if (native_ram_checkpoint)
+        for (unsigned i = 0; i < sizeof ram; i += CHECK_PAGE) checkpoint_page(i);
+}
+
+void hal_reset_ram(void) {
+    checkpoint_all();
+    memset(ram, 0, sizeof ram);
+}
 const uint8_t *hal_ram_ptr(size_t *len) { if (len) *len = sizeof ram; return ram; }
 /* Writable view, for the native-override equivalence checker only: it has to
    rewind RAM between running our C and running the cartridge's blocks. */
-uint8_t *hal_ram_mut(size_t *len) { if (len) *len = sizeof ram; return ram; }
-void *hal_ram_state(size_t *len) { *len = sizeof ram; return ram; }
+uint8_t *hal_ram_mut(size_t *len) {
+    checkpoint_all();
+    if (len) *len = sizeof ram;
+    return ram;
+}
+void *hal_ram_state(size_t *len) { return hal_ram_mut(len); }
 
 /* Hardware reads.
  *
@@ -71,7 +108,13 @@ void hal_io_report(void) {
                io_hist[i].addr & 0xFFFFFF, io_hist[i].n);
 }
 
+static void reject_shadow_io(uint32_t a) {
+    fprintf(stderr, "[native] %06X forbidden device access at %06X\n", m68k_cur_block, a);
+    exit(EXIT_FAILURE);
+}
+
 static uint8_t io_read8(uint32_t a) {
+    if (hal_native_shadow) reject_shadow_io(a);
     hal_io_reads++;
     io_tally(a, 0);
     if (is_z80(a)) return hal_z80_read68k(a);
@@ -99,14 +142,25 @@ static uint8_t io_read8(uint32_t a) {
 
 uint8_t m68k_read8(uint32_t a) {
     a &= 0xFFFFFF;
-    if (a < rom_len)   return rom[a];
+#ifdef DB4A_LINKED
+    if (a < game_data_end) return game_data_byte(a);
+#else
+    if (a < rom_len) {
+        TRACK_ROM(a, 1);
+        return rom[a];
+    }
+#endif
     if (a >= 0xFF0000) return ram[a & 0xFFFF];
-    if (a >= 0xA00000) return io_read8(a);
+    if (a >= 0xA00000) {
+        if (native_bus_mode == BUS_REPLAY) return native_bus_event(READ_BYTE, a, 0);
+        uint8_t v = io_read8(a);
+        if (native_bus_mode == BUS_CAPTURE) native_bus_event(READ_BYTE, a, v);
+        return v;
+    }
     return 0;
 }
-uint16_t m68k_read16(uint32_t a) {
-    a &= 0xFFFFFF;
-    if (a + 1 < rom_len) return (uint16_t)((rom[a] << 8) | rom[a + 1]);
+static uint16_t io_read16(uint32_t a) {
+    if (hal_native_shadow) reject_shadow_io(a);
     /* The VDP data port is a 16-bit register with a side effect: every read
        auto-increments the address. Servicing a word read as two byte reads
        consumes TWO entries and splices halves of different ones together, so
@@ -115,18 +169,61 @@ uint16_t m68k_read16(uint32_t a) {
         hal_io_reads++;
         return vdp_read_data();
     }
-    if (is_z80(a)) return (uint16_t)((hal_z80_read68k(a) << 8) | hal_z80_read68k(a + 1));
-    if (a >= 0xFF0000)   return (uint16_t)((ram[a & 0xFFFF] << 8) | ram[(a + 1) & 0xFFFF]);
-    if (a >= 0xA00000)   return (uint16_t)((io_read8(a) << 8) | io_read8(a + 1));
-    return 0;
+    if (is_z80(a)) {
+        uint8_t hi = hal_z80_read68k(a);
+        return (uint16_t)((hi << 8) | hal_z80_read68k(a + 1));
+    }
+    uint8_t hi = io_read8(a);
+    return (uint16_t)((hi << 8) | io_read8(a + 1));
+}
+uint16_t m68k_read16(uint32_t a) {
+    a &= 0xFFFFFF;
+#ifdef DB4A_LINKED
+    if (a + 1 < game_data_end) return game_data_word(a);
+#else
+    if (a + 1 < rom_len) {
+        TRACK_ROM(a, 2);
+        return (uint16_t)((rom[a] << 8) | rom[a + 1]);
+    }
+#endif
+    if (a >= 0xFF0000) return (uint16_t)((ram[a & 0xFFFF] << 8) | ram[(a + 1) & 0xFFFF]);
+    if (a < 0xA00000) return 0;
+    if (native_bus_mode == BUS_REPLAY) return native_bus_event(READ_WORD, a, 0);
+    uint16_t v = io_read16(a);
+    if (native_bus_mode == BUS_CAPTURE) native_bus_event(READ_WORD, a, v);
+    return v;
 }
 uint32_t m68k_read32(uint32_t a) {
-    return ((uint32_t)m68k_read16(a) << 16) | m68k_read16(a + 2);
+    uint32_t hi = m68k_read16(a);
+    return (hi << 16) | m68k_read16(a + 2);
+}
+
+/* Device-internal operations (such as DMA reads and duplicated VDP
+ * bytes) are consequences of one CPU operation. Capture that operation
+ * at its original width. Replay consumes it without touching the device. */
+static void checked_write(enum bus_event op, uint32_t a, uint16_t v) {
+    native_bus_event(op, a, v);
+    if (native_bus_mode == BUS_REPLAY) return;
+    native_bus_mode = BUS_OFF;
+    if (op == WRITE_BYTE) m68k_write8(a, v);
+    else m68k_write16(a, v);
+    native_bus_mode = BUS_CAPTURE;
 }
 
 void m68k_write8(uint32_t a, uint8_t v) {
     a &= 0xFFFFFF;
-    if (a >= 0xFF0000) { watch_check(a, v, 1); ram[a & 0xFFFF] = v; return; }
+    if (a >= 0xFF0000) {
+        if (native_ram_checkpoint) checkpoint_page(a);
+        if (native_bus_mode) native_bus_event(RAM_BYTE, a, v);
+        if (!hal_native_shadow) watch_check(a, v, 1);
+        ram[a & 0xFFFF] = v;
+        return;
+    }
+    if (a >= 0xA00000 && native_bus_mode) {
+        checked_write(WRITE_BYTE, a, v);
+        return;
+    }
+    if (hal_native_shadow && a >= 0xA00000) reject_shadow_io(a);
     if ((a & 0xFFFFE0) == 0xC00000) {
         /* A byte write to a VDP port duplicates the byte into both halves. */
         m68k_write16(a & ~1u, (uint16_t)((v << 8) | v));
@@ -147,9 +244,22 @@ void m68k_write8(uint32_t a, uint8_t v) {
 }
 void m68k_write16(uint32_t a, uint16_t v) {
     a &= 0xFFFFFF;
-    if (a >= 0xFF0000) { watch_check(a, v, 2);
-                         ram[a & 0xFFFF] = (uint8_t)(v >> 8);
-                         ram[(a + 1) & 0xFFFF] = (uint8_t)v; return; }
+    if (a >= 0xFF0000) {
+        if (native_ram_checkpoint) {
+            checkpoint_page(a);
+            if ((a + 1) % CHECK_PAGE == 0) checkpoint_page(a + 1);
+        }
+        if (native_bus_mode) native_bus_event(RAM_WORD, a, v);
+        if (!hal_native_shadow) watch_check(a, v, 2);
+        ram[a & 0xFFFF] = (uint8_t)(v >> 8);
+        ram[(a + 1) & 0xFFFF] = (uint8_t)v;
+        return;
+    }
+    if (a >= 0xA00000 && native_bus_mode) {
+        checked_write(WRITE_WORD, a, v);
+        return;
+    }
+    if (hal_native_shadow && a >= 0xA00000) reject_shadow_io(a);
     /* BUSREQ and RESET are written as words (move.w #$0100,$A11100), so they
        must be routed here as well as in the byte path. */
     if (is_z80(a)) {
@@ -198,10 +308,15 @@ void m68k_write32(uint32_t a, uint32_t v) {
 unsigned long hal_sr_writes;
 int hal_log_sr;
 void set_sr(uint16_t v) {
-    if (hal_log_sr && hal_sr_writes < 40)
-        fprintf(stderr, "[sr] #%lu  <- %04X  (imask %u -> %u)\n",
-                hal_sr_writes, v, CPU.imask, (v >> 8) & 7);
-    hal_sr_writes++;
+    if (native_bus_mode) native_bus_event(WRITE_SR, 0, v);
+    /* The speculative pass updates the guest CPU. Only the reference
+     * pass should publish a write to the host trace and counters. */
+    if (!hal_native_shadow) {
+        if (hal_log_sr && hal_sr_writes < 40)
+            fprintf(stderr, "[sr] #%lu  <- %04X  (imask %u -> %u)\n",
+                    hal_sr_writes, v, CPU.imask, (v >> 8) & 7);
+        hal_sr_writes++;
+    }
     set_ccr((uint8_t)(v & 0xFF));
     CPU.imask = (v >> 8) & 7;
     bool sup = (v >> 13) & 1;
@@ -212,6 +327,11 @@ void set_sr(uint16_t v) {
     }
 }
 
-void m68k_div_by_zero(void)          { fprintf(stderr, "[trap] divide by zero\n"); }
-void m68k_illegal(uint32_t pc)       { fprintf(stderr, "[trap] illegal @ %06X\n", pc); }
+void m68k_div_by_zero(void) {
+    if (!hal_native_shadow) fprintf(stderr, "[trap] divide by zero\n");
+}
+void m68k_illegal(uint32_t pc) {
+    if (native_bus_mode != BUS_OFF) native_bus_event(ILLEGAL, pc, 0);
+    if (!hal_native_shadow) fprintf(stderr, "[trap] illegal @ %06X\n", pc);
+}
 void m68k_unimplemented(uint32_t pc) { fprintf(stderr, "[trap] unimplemented @ %06X\n", pc); }

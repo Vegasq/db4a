@@ -1,0 +1,11 @@
+# Delta to data/rea-replay.tsv for the same European ROM. Append before import.
+# Calls observed after selecting the third title item and waiting for idle.
+# VBlank loads its callback from $FFFFE002 at $001812, then calls via A0.
+0x013144	function
+# Indirect command handlers call these six entries directly or transitively.
+0x01314A	function
+0x0131F8	function
+0x041662	function
+0x04176A	function
+0x0417E0	function
+0x0418A4	function
