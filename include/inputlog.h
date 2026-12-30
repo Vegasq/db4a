@@ -1,6 +1,7 @@
 #ifndef INPUTLOG_H
 #define INPUTLOG_H
 #include <stdint.h>
+#include "battle.h"
 
 /* Record and replay exact controller input.
  *
@@ -27,6 +28,9 @@
  * way before this existed. Positions are in GAME pixels, already converted
  * from window coordinates, so a replay does not depend on the window size the
  * recording was made at. */
+void inputlog_record_battle(unsigned frame, struct battle_event event);
+void inputlog_record_skirmish(unsigned frame);
+void inputlog_record_menu(unsigned frame, int action, int x, int y);
 void inputlog_record_mouse(unsigned frame, int x, int y);
 int  inputlog_replay_mouse(unsigned frame, int *x, int *y);
 int  inputlog_replay_has_mouse(void);

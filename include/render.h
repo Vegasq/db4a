@@ -6,32 +6,36 @@
    fb_height, which is 320x224 unless widescreen is enabled -- see
    docs/widescreen.md. Keeping the buffer at its maximum means one binary
    serves every size and the choice is a runtime one.
-   .
-   1024x1024 IS THE GAME'S OWN MAP, and that is why the cap is there rather
-   than anywhere else. Measured from the camera limits the cartridge itself
-   writes ($FFE3D2/$FFE3D4 and $FFE3CE/$FFE3D0), mission 1 and mission 2 both
-   give X 512..1216 and Y 512..1312, which with the 320x224 the camera frames
-   is a world exactly 1024 pixels square. A view that size shows the whole
-   map at once and pins the camera; a view LARGER than that can only add
-   backdrop, because there is no more map to look at. Raising these numbers
-   again would cost memory and buy nothing.
-   .
-   Measured at 1024x1024, over data/recordings/wide.txt with DB4A_MAPCHECK:
-   the map-sourced margin stays at the same 0.03% mismatch it has at 400x224,
-   the cartridge's own 320x224 is byte-exact inside the larger view, and the
-   80-entry sprite table never once saturates (0 of 14661 frames over a whole
-   mission). See docs/widescreen.md.
-   .
-   Cost: FB is 3 bytes a pixel and plane_hi, plane_any and `taken` in
-   src/render.c are 1 each, so the buffers are 6 bytes a pixel -- 6 MiB at
-   1024x1024, against 768 KiB at the old 512x256. All of it is BSS, so the
-   binary on disk does not grow and untouched pages are never faulted in: a
-   320x224 run resident set is unchanged. */
-#define FB_W 1024
+   Compact maps span 32 cells. Large maps have a one-cell border on
+   each side of the 64-cell grid, leaving 62 playable cells. At 32 pixels
+   per cell a 16:9 view can therefore show 1820x1024 real map pixels. */
+#define FB_W (62 * 32)
 #define FB_H 1024
 extern uint8_t FB[FB_H][FB_W][3];
 extern int fb_width;      /* live width,  <= FB_W */
 extern int fb_height;     /* live height, <= FB_H */
+
+/* Optional SDL layer in the original screen coordinates. With no target
+ * the reference renderer still composites all sprites directly into FB. */
+/* The unused upper-left area holds up to 102 unit gauges, eight per row.
+ * Their anchors are in map pixels, their artwork is in HUD pixels. */
+enum { GAUGE_W = 14, GAUGE_H = 6, GAUGE_COLS = 8, GAUGE_COUNT = 102 };
+/* Reserved below the gauges and warning, left of the sidebar. */
+enum { ROSTER_TOP = 128 };
+struct hud_gauge {
+    int x, top, h, u, v;
+};
+struct hud_layer {
+    uint8_t rgba[224][320][4];
+    int visible, warning;
+    double map_pixels_per_hud;
+    unsigned count;
+    struct hud_gauge gauges[GAUGE_COUNT];
+    int roster_w, roster_h;
+    unsigned roster_hover; /* unit ID plus one, zero outside the grid */
+};
+extern struct hud_layer *render_hud;
+void render_hud_icon(unsigned icon, int x, int y);
 int render_world_offset(void);
 int render_widescreen_gameplay(void);
 void render_wide_stats(unsigned long *guard, unsigned long *ext, int *hsa, int *hsb);
@@ -42,6 +46,8 @@ void render_wide_stats(unsigned long *guard, unsigned long *ext, int *hsa, int *
    registers. render_frame_begin() resets the latch for a new frame. */
 void render_frame_begin(void);
 void render_line_latch(unsigned line);
+/* Maintain the map and VRAM even when SDL skips a late picture. */
+void render_prepare(void);
 void render_frame(void);
 void render_sprites(void);
 int  render_write_ppm(const char *path);

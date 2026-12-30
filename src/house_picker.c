@@ -2,6 +2,7 @@
  * the sprite by four pixels per frame and changes its colour every
  * eight ticks. A button is accepted only at an exact crest position. */
 #include "unit_internal.h"
+#include "menus.h"
 
 enum { POSITION_X = 0xffbef8, PHASE = 0xffbf00, DISTANCE = 0xffbf02 };
 
@@ -116,6 +117,7 @@ static uint32_t cursor(void) {
         return restore();
     case 0x4930: return call(24, 0xec0, 0x4934);
     case 0x4934:
+        CPU.d[0] = menus_input(MENU_HOUSE, CPU.d[0]);
         m68k_write8(0xffbf2b, CPU.d[0]);
         flags_logic8(CPU.d[0]);
         CPU.z = !(CPU.d[0] & 4);
@@ -178,6 +180,7 @@ static uint32_t choose(void) {
         CPU.a[2] = CPU.a[0];
         return call(32, 0x47f0, 0x26bd8);
     case 0x26bd8:
+        menus_open(MENU_HOUSE);
         slot_long(CPU.a[2]);
         return call(40, 0x4320, 0x26be0);
     case 0x26be0: return call(28, 0x4930, 0x26be6);
@@ -203,6 +206,7 @@ static uint32_t choose(void) {
         cmp16(CPU.d[3], -1);
         return resume(22, CPU.z ? 0x26be0 : 0x26c1a);
     case 0x26c1a:
+        menus_close();
         slot_word(38);
         return call(40, 0xa7d8, 0x26c24);
     case 0x26c24:

@@ -1,6 +1,7 @@
 /* $229B4 checks whether to end play. $22A28 separately determines
  * the result. End and win conditions use different scenario masks.
  * The quota check uses displayed credits, including its $FFFF sentinel. */
+#include "skirmish.h"
 #include "unit_internal.h"
 
 enum {
@@ -132,7 +133,7 @@ static uint32_t win_condition(void) {
 /* Both outcomes pass the same six counters, elapsed ticks, score and
  * one-based stage number to the statistics screen. */
 static uint32_t statistics(bool won) {
-    if (won) CPU.a[7] += 2;
+    if (won && !skirmish.active) CPU.a[7] += 2;
     slot_word(won);
     static const uint32_t counters[] = {
         0xffc09a, 0xffc09c, 0xffc096, 0xffc098, 0xffc0a0, 0xffc09e
@@ -171,6 +172,10 @@ static uint32_t transition(void) {
         return call(40, 0x203dc, 0x22aec);
     case 0x22aec: return call(24, 0x22a28, 0x22af0);
     case 0x22af0:
+        if (skirmish.active) {
+            skirmish.result = (uint16_t)CPU.d[0] == 1 ? 1 : 2;
+            return statistics(skirmish.result == 1);
+        }
         cmp16(CPU.d[0], 1);
         return resume(22, CPU.z ? 0x22af8 : 0x22bda);
     case 0x22af8: return call(28, 0x2694e, 0x22afe);
@@ -190,6 +195,7 @@ static uint32_t transition(void) {
         return call(78, pc == 0x22b26 ? 0x1f512 : 0x1f5a0, pc + 22);
     case 0x22b3c: case 0x22c36: return statistics(pc == 0x22b3c);
     case 0x22b8c: {
+        if (skirmish.active) return resume(10, 0x22c84);
         CPU.a[7] += 20;
         uint16_t stage = add16(m68k_read16(STAGE), 1);
         m68k_write16(STAGE, stage);
@@ -230,6 +236,10 @@ static uint32_t transition(void) {
         return resume(20, 0x22c36);
     case 0x22c84:
         CPU.a[7] += 20;
+        if (skirmish.active) {
+            CPU.d[3] = 0;
+            return resume(16, 0x22cbc);
+        }
         return resume(16, 0x22c88);
     case 0x22c88:
         CPU.a[1] = m68k_read32(PLAYER);

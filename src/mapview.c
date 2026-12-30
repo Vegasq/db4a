@@ -4,6 +4,7 @@
 #include "render.h"
 #include "vdp.h"
 #include "m68k.h"
+#include "mouse.h"
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -196,6 +197,15 @@ void mapview_observe(uint32_t pc) {
  * before: nothing draws the margin until it has reproduced what the cartridge
  * itself put on screen. */
 void mapview_poll(void) {
+    /* The native map setup at $5AB8/$5ACC installs the same known cell
+       grid on both planes. After a camera jump, stale ring tiles cannot
+       validate that grid. Check both pointers against the native layout. */
+    if (mouse_steering_active() && (m68k_read32(MAP_PTR) & 0xffffff) == 0xff7d9c &&
+        (m68k_read32(MAP_PTR - 0x2e) & 0xffffff) == 0xff7d9c) {
+        map_base = 0xff7d9c;
+        base_confirmed = 1;
+        return;
+    }
     if (map_base || !render_widescreen_gameplay()) return;
     uint32_t cand = m68k_read32(MAP_PTR);
     if ((cand & 0xFF0000u) != 0xFF0000u) return;   /* must point into work RAM */
@@ -213,7 +223,9 @@ void mapview_poll(void) {
 }
 
 uint16_t mapview_entry(int plane_b, int col, int row) {
-    if (!map_base) return 0;
+    /* A fixed-size recording or a camera transition can reach beyond
+       the 64x64 grid. Never interpret neighbouring RAM as terrain. */
+    if (!map_base || (unsigned)col >= 256 || (unsigned)row >= 256) return 0;
     uint32_t cell = map_base + (uint32_t)((row >> 2) * (int)CELL_ROW)
                              + (uint32_t)((col >> 2) * (int)CELL_COL);
     unsigned sub = (unsigned)(((row & 3) << 3) | ((col & 3) << 1));
@@ -226,24 +238,6 @@ uint16_t mapview_entry(int plane_b, int col, int row) {
         idx = (v << 4) + sub;
     }
     return m68k_read16(TILES + idx);
-}
-
-/* One world pixel. The renderer works in screen space; the map is indexed in
-   world space, and the two differ by exactly the camera -- the cartridge's
-   horizontal scroll IS -camera, so no ring arithmetic is involved. */
-unsigned mapview_pixel(int plane_b, int px, int py, int *prio) {
-    uint16_t ent = mapview_entry(plane_b, px >> 3, py >> 3);
-    *prio = (ent >> 15) & 1;
-    unsigned tile = ent & 0x7FF;
-    unsigned fx = (ent >> 11) & 1, fy = (ent >> 12) & 1;
-    unsigned pal = (ent >> 13) & 3;
-    unsigned ix = (unsigned)px & 7, iy = (unsigned)py & 7;
-    if (fx) ix = 7 - ix;
-    if (fy) iy = 7 - iy;
-    uint32_t a = tile * 32u + iy * 4u + (ix >> 1);
-    unsigned c = VDP.vram[a & 0xFFFF];
-    c = (ix & 1) ? (c & 15) : (c >> 4);
-    return c ? (pal * 16 + c) : 0;
 }
 
 /* ---- validation ------------------------------------------------------- */

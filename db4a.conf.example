@@ -84,10 +84,15 @@
 #   Remap the three face buttons. The defaults are:
 #
 #     arrows       D-pad
-#     Q W E        A B C        (Z X C, Space, Alt and Shift also work)
+#     Q W E        A B C        (Z X C, Space and Alt also work)
+#     Shift        add to selection or queue orders in mouse battles, otherwise C
+#     A then click attack-move   S stops the selection, F2 selects the army
+#     Ctrl + 0-9   set group     Shift + number adds, double-tap number centers
 #     Enter        Start        (Tab also works)
-#     Esc          quit
-#     F5 / F9      save / load state
+#     Esc          open menu / back / cancel targeting. Choose Exit Game to quit
+#     F5 / F8      save / load state
+#     F6 / F7      open Save Game / Load Game
+#     F9           open settings
 #     P            pause
 #     ` or F       fast-forward while held
 #     F11          toggle fullscreen
@@ -103,11 +108,8 @@
 #
 #   Sit through the opening sequence, the way the cartridge makes you.
 #
-#   By default Start skips it: the logos, the planet and the DUNE title take
-#   about 44 seconds and the hardware offers no way past them, so one press
-#   puts you on the START GAME menu instead. Once the menu is up, Start goes
-#   back to being an ordinary button, and the press that did the skipping does
-#   not also pick a menu entry -- let go and press again.
+#   By default a click during the notice or intro skips to the title menu.
+#   Start also skips the intro. Release and press again to pick a menu item.
 #
 #   It is a fast-forward, not a jump. Those 44 seconds of game really run,
 #   just without drawing or sound, so the game arrives in exactly the state it
@@ -118,9 +120,14 @@
 # Save states
 # =========================================================================
 
+# saves = saves
+#
+#   Folder for named saves. Save Game creates the folder if needed.
+#   Load Game also lists compatible .state and .db4a files here.
+#
 # state = build/state.db4a
 #
-#   Where F5 writes and F9 reads. Default build/state.db4a.
+#   Where F5 writes and F8 reads. Default build/state.db4a.
 #
 #   Two things worth knowing. `build/` is deleted by `make clean`, so a state
 #   you want to keep belongs somewhere else -- data/states/ is gitignored and
@@ -135,6 +142,16 @@
 # =========================================================================
 # Display
 # =========================================================================
+
+# window = 1280x720
+#
+#   F9 opens Settings. Use the arrow keys or click the arrows. Enter applies
+#   and saves your changes here. Esc or F9 cancels. Resolution sets the size
+#   of the window. Map Zoom sets wide and tall below. Fullscreen always uses
+#   the desktop resolution. A command-line scale overrides window at startup.
+#
+#   New mouse sessions start in a 1200x672 window. With a custom view and
+#   no saved window size, the default is three times the game view.
 
 # unit_bars = 1
 #
@@ -155,25 +172,26 @@
 #   fill the window and accept slightly uneven pixels.
 
 
-# wide = 400
+# wide = 600
 #
-#   ON BY DEFAULT on this build, at 400. The view width, between 320 and 1024.
+#   The initial view width, between 320 and 1984. Mouse play starts at
+#   100% zoom (600x336) when neither dimension nor scale is specified.
+#   Scroll up to zoom in or down to zoom out during play. F9 then Enter
+#   saves the current zoom here. Recording and replay use a fixed view.
+#   The fallback for fixed-scale or recorded play is 400x224.
 #
 #   `wide = 320` is the off switch, and it is a real one rather than an
 #   approximation of one: the cartridge's own 320 pixels come out byte-identical
 #   either way, which `make check-res` proves at nine sizes up to 1024x1024. If
 #   you want the cartridge's view, ask for 320 and you have it exactly.
 #
-#   Why 1024 and not more. That is the size of the game's own map. The
-#   cartridge tells us so itself: the camera limits it writes leave a world
-#   exactly 1024 pixels square in both missions measured, so a 1024-wide view
-#   shows the whole map at once and holds the camera still. Ask for more and
-#   the extra can only be empty space.
+#   Live mouse play fits the width to the window at the selected zoom.
+#   Compact maps span 1024 pixels, large maps span 1984. Zooming out
+#   stops at the playable width or 1024 lines, whichever comes first.
 #
-#   What it does. During GAMEPLAY the whole picture is shifted right by the
-#   extra width, which keeps the HUD flush against the right edge with its
-#   backdrop still underneath it, and the new space opens on the left as more
-#   map. Everywhere else -- menus, the mentat, cutscenes -- there is nothing
+#   During gameplay extra map space opens on the left. The HUD stays
+#   anchored to the right edge of the window at the same size as you zoom.
+#   Everywhere else -- menus, the mentat, cutscenes -- there is nothing
 #   to anchor, so the 320 composition is centred and the surplus is left as
 #   black bars rather than stretched.
 #
@@ -185,23 +203,16 @@
 #   ground you have never explored stays dark exactly as the cartridge would
 #   leave it.
 #
-#   Worth knowing before you widen it further: it is a departure from the
-#   cartridge, 400 is the width the recordings and the play-testing are at, and
-#   the wider the view the more of the screen is fog of war rather than scenery.
-#   That last one is why the default is 400 and not the 1024 the map allows.
-#
 #   The game's own 320 pixels are unaffected either way: at `wide = 320` output
 #   is byte-identical to a build of the `faithful-v1` tag.
 #
 #   docs/widescreen.md records the measurements, and the three possible ways
 #   forward.
 
-# tall = 240
+# tall = 336
 #
 #   The same idea as `wide`, downwards: the number of scanlines to show,
-#   between 224 and 1024. Left out, the game runs at the 224 lines a Mega Drive
-#   shows in its usual mode. 1024 is the map's own height, for the same reason
-#   1024 is the limit on `wide`.
+#   between 224 and 1024. If you specify only wide, height defaults to 224.
 #
 #   Anything is allowed between those, so 640x480 and 800x600 work as well as
 #   the old 400x240. `make check-res` proves the cartridge's own 320x224 comes
@@ -212,10 +223,6 @@
 #   it. Whatever the cartridge itself drew is untouched at any size, which
 #   `make check-res` verifies at six of them.
 #
-#   The same caveat as `wide` applies: the cartridge only maintains what it
-#   believes is visible, so the margins depend on ground it has drawn recently.
-
-
 
 # splash = 0
 #
@@ -236,7 +243,9 @@
 # mouse = 0
 #
 #   ON BY DEFAULT on this build. Point at the map and the game's cursor goes
-#   there. Left button is A, right is B, middle is C.
+#   there. Left-click selects, dragging selects friendly units, and clicking
+#   empty ground clears the selection. Right-click moves or attacks. During
+#   placement, left builds and right cancels. Middle is C on the map.
 #
 #   `mouse = 0` turns it off, and then the keyboard and pad behave exactly as
 #   the cartridge intends.
@@ -257,12 +266,11 @@
 
 # menu_mouse = 0
 #
-#   Turn OFF pointer selection in the game's menus while leaving it on for
-#   the map. Affects the Construction Yard's build console, the Starport,
-#   house selection and the mentat's yes/no -- pointing at an icon or a
-#   button selects it, and left click activates it.
-#
-#   Set this to 0 if you would rather drive those screens with the d-pad.
+#   Turn off direct menu input while keeping mouse control on the map.
+#   By default, click Menu above the minimap for Options and Display.
+#   Hover a build icon to preview it, then click to order it. Right click
+#   closes the panel. The title, houses, Mentat answers and password keys
+#   also use direct clicks. Keyboard and gamepad controls remain available.
 
 # mouse_edge = 24
 #

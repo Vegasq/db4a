@@ -2,6 +2,8 @@
  * the cartridge. A2 is the cursor. The high byte selects a reader,
  * the low byte is its field tag or table index. Every reader returns
  * the first unconsumed byte in A0. */
+#include "skirmish.h"
+#include "battle.h"
 #include "unit_internal.h"
 
 enum {
@@ -11,8 +13,12 @@ enum {
     BLOOMS = 0xffc71c, FIELDS = 0xffc720, OFFSETS = 0x714a0
 };
 
+static uint16_t peek_field(void) {
+    return skirmish.active ? skirmish_field(CPU.a[2]) : m68k_read16(CPU.a[2]);
+}
+
 static uint16_t read_field(void) {
-    uint16_t field = m68k_read16(CPU.a[2]);
+    uint16_t field = peek_field();
     CPU.a[2] += 2;
     return field;
 }
@@ -45,6 +51,7 @@ static uint32_t load(void) {
         result(0);
         return resume(18, 0x1640e);
     case 0x160b0: {
+        battle_reset();
         uint16_t number = m68k_read16(frame + 8);
         m68k_write16(SCENARIO, number);
         slot_long(sx16(number));
@@ -66,7 +73,7 @@ static uint32_t load(void) {
         slot_long(CPU.a[0]);
         return call(120, 0x46a4, 0x1610a);
     case 0x1610a:
-        CPU.a[2] = CPU.a[0];
+        CPU.a[2] = skirmish.active ? skirmish_scenario() : CPU.a[0];
         return call(32, 0x4330, 0x16112);
     case 0x16112:
         CPU.d[0] = 0;
@@ -161,7 +168,7 @@ static uint32_t load(void) {
         CPU.a[2] = CPU.a[0];
         return resume(4, 0x16294);
     case 0x16294:
-        flags_logic16(m68k_read16(CPU.a[2]));
+        flags_logic16(peek_field());
         return resume(18, CPU.n ? 0x1629a : 0x161f0);
     default: abort();
     }
@@ -173,6 +180,11 @@ static uint32_t finish(void) {
     uint32_t pc = m68k_cur_block;
     switch (pc) {
     case 0x1629a:
+        if (skirmish.active) {
+            /* Only the destruction of a base ends a skirmish. */
+            m68k_write16(PARAMETERS + 4, 3);
+            m68k_write16(PARAMETERS + 6, 3);
+        }
         CPU.a[1] = m68k_read32(PLAYER);
         flags_logic16(m68k_read16(CPU.a[1] + 8));
         return resume(42, CPU.z ? 0x162a6 : 0x162dc);
@@ -404,7 +416,7 @@ static uint32_t house(void) {
         CPU.a[0] = OFFSETS;
         word(0, m68k_read16(CPU.a[7] + 32));
         word(0, add16(CPU.d[0], CPU.d[0]));
-        word(4, m68k_read16(OFFSETS + sx16(CPU.d[0])));
+        word(4, skirmish_owner(m68k_read16(OFFSETS + sx16(CPU.d[0]))));
         push_word(CPU.d[4]);
         return call(176, 0x2291e, 0x165d0);
     case 0x165d0:
@@ -437,6 +449,7 @@ static uint32_t house(void) {
         return resume(18, 0x16610);
     case 0x165fc:
         result(sx16(read_field()));
+        if (skirmish.active) CPU.d[0] = (uint16_t)CPU.d[4] == skirmish.player ? 3000 : 2000;
         m68k_write32(addr + HOUSE_CREDITS, CPU.d[0]);
         return resume(38, 0x16610);
     case 0x16606: case 0x1660c: {
@@ -462,6 +475,10 @@ static uint32_t house(void) {
         flags_logic32(m68k_read32(addr + HOUSE_CREDITS));
         return resume(98, 0x16648);
     case 0x16642:
+        /* Start factory orders immediately, even on maps where the two
+         * armies won't make contact until the player scouts. */
+        if (skirmish.active)
+            m68k_write16(addr + OBJECT_FLAGS, m68k_read16(addr + OBJECT_FLAGS) | 8);
         m68k_write16(0xffc27c, CPU.d[4]);
         flags_logic16(CPU.d[4]);
         return resume(16, 0x16648);
@@ -481,7 +498,7 @@ static uint32_t team(void) {
     case 0x16650:
         save_regs(3, 4, 2, 3);
         CPU.a[2] = m68k_read32(CPU.a[7] + 20);
-        word(4, read_field());
+        word(4, skirmish_owner(read_field()));
         word(2, read_field());
         CPU.d[1] = UINT32_MAX;
         result(0);
@@ -546,7 +563,7 @@ static uint32_t placed_unit(void) {
         save_regs(3, 7, 2, 4);
         CPU.a[7] -= 4;
         CPU.a[2] = m68k_read32(CPU.a[7] + 40);
-        word(3, read_field());
+        word(3, skirmish_owner(read_field()));
         word(4, read_field());
         word(5, read_field());
         CPU.d[2] = CPU.a[0] = CPU.a[2];
@@ -674,7 +691,7 @@ static uint32_t structure(void) {
         return resume(122, CPU.z ? 0x16868 : 0x16896);
     case 0x16868:
         word(2, scaled_tile(read_field()));
-        word(3, read_field());
+        word(3, skirmish_owner(read_field()));
         word(4, read_field());
         slot_word(CPU.d[2]);
         push_word(CPU.d[3]);
@@ -687,7 +704,7 @@ static uint32_t structure(void) {
     case 0x16896:
         CPU.a[1] = CPU.a[2];
         CPU.a[2] += 2;
-        word(3, read_field());
+        word(3, skirmish_owner(read_field()));
         word(5, read_field());
         CPU.a[2] += 2;
         CPU.a[0] = OFFSETS;

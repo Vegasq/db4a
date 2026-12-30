@@ -159,13 +159,17 @@ Delete it, with `check-map` and `check-margins` as the guard.
 
 *Done when:* the fill is gone and every check still passes.
 
-### Phase 5 — the interface layer  *(medium, and a design decision)*
+### Phase 5 — the interface layer  *(gameplay HUD implemented in SDL)*
 
-Only once the rest is stable. The HUD is currently sprites anchored by shifting
-the whole picture, which is why the console jump (#28) and the offset rules
-exist. Drawing it ourselves in screen space would remove that whole category —
-but it changes what the game looks like, so it needs a setting of its own and
-a deliberate decision rather than a slide.
+The SDL player collects the sidebar, radar and credits warning in a transparent
+layer during the sprite pass. The layer uses the window size and the scale at
+100% zoom. Optional gauges use that same scale above their units. Selection
+brackets stay on the map. The console and other menus still use their original
+320×224 composition. Headless comparisons retain the single framebuffer.
+
+`make check-settings` measures the radar and gauge rectangles at three zoom
+levels. `make check-unit` checks overlapping world and interface sprites and
+the transition out of gameplay.
 
 ## Risks, and how each is contained
 

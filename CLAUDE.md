@@ -380,7 +380,7 @@ their file was picked up.
 
 ## Input
 
-Keyboard defaults: arrows = D-pad, **Q/W/E** = A/B/C, Enter = Start, Esc = quit.
+Keyboard defaults: arrows = D-pad, **Q/W/E** = A/B/C, Enter = Start, Esc = menu/back.
 Z/X/C, Space/Alt/Shift and Tab are also bound as alternates.
 
 Pad state is **polled once per frame**, never derived from key events:

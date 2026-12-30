@@ -84,20 +84,28 @@ static void target_orders(void) {
         if (action == 1 || action == 5) assert(m68k_read16(self + MOVE_TARGET) == tile_ref(AT + 5));
         if (action == 6) assert(!m68k_read16(self + ATTACK_TARGET));
     }
-    const unsigned kinds[] = {6, 7, 16, 16, 16, 17, 18};
-    const unsigned buildings[] = {13, 13, 12, 13, 4, 12, 13};
-    for (int i = 0; i < 7; ++i) {
+    const struct {
+        unsigned kind, target, building_type;
+        bool locked;
+    } cases[] = {
+        {6, BUILDING_TAG, 13, false}, {7, BUILDING_TAG, 13, true},
+        {16, BUILDING_TAG, 12, true}, {16, BUILDING_TAG, 13, true},
+        {16, BUILDING_TAG, 4, false}, {17, BUILDING_TAG, 12, false},
+        {18, BUILDING_TAG, 13, false},
+        {13, 0, 13, false}, {16, 0, 12, false},
+        {13, UNIT_TAG | 1, 13, false}, {16, tile_ref(AT), 12, false}
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
         scene(1);
         m68k_write32(RECIPIENT, self);
         m68k_write16(ORDER, 5);
-        m68k_write8(self + OBJECT_TYPE, kinds[i]);
+        m68k_write8(self + OBJECT_TYPE, cases[i].kind);
         m68k_write8(self + ACTION, 10);
         m68k_write16(self + OBJECT_LINK, UNIT_TAG | 2);
-        m68k_write16(other + ATTACK_TARGET, BUILDING_TAG);
-        m68k_write8(building + OBJECT_TYPE, buildings[i]);
+        m68k_write16(other + ATTACK_TARGET, cases[i].target);
+        m68k_write8(building + OBJECT_TYPE, cases[i].building_type);
         decide(1);
-        bool locked = (i >= 1 && i <= 3);
-        assert(m68k_read16(self + MOVE_TARGET) == (locked ? 0 : tile_ref(GOAL)));
+        assert(m68k_read16(self + MOVE_TARGET) == (cases[i].locked ? 0 : tile_ref(GOAL)));
     }
     scene(1);
     m68k_write32(SP + 4, building);

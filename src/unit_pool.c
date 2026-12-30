@@ -1,6 +1,7 @@
 /* Unit storage, allocation and initialization. The active pointer array
  * is distinct from the per-side target lists and the fixed id table. */
 #include "unit_internal.h"
+#include "battle.h"
 
 enum {
     POOL = 0xffde58, COUNT = 0xffdcbc, LIST = 0xffdcc0, TYPE_COUNTS = 0x4aa06,
@@ -228,6 +229,7 @@ static uint32_t free_unit(void) {
         m68k_write32(0xffc260, 0);
         return resume(28, 0x43598);
     case 0x43598:
+        battle_forget(m68k_read16(unit + OBJECT_ID));
         CPU.d[3] = 0;
         m68k_write16(unit + OBJECT_FLAGS, 0);
         CPU.a[3] = LIST;

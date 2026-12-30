@@ -40,6 +40,15 @@ static uint8_t held[PAD_COUNT];
 static uint8_t ctrl[2];      /* direction bits, 1 = output */
 static uint8_t th[2] = {1, 1};
 
+void pad_restore_ports(int configured) {
+    ctrl[0] = ctrl[1] = configured ? 0x40 : 0;
+    th[0] = th[1] = 1;
+}
+
+int pad_pressed(int b) {
+    return b >= 0 && b < PAD_COUNT && held[b];
+}
+
 void pad_set(int b, int pressed) {
     if (b < 0 || b >= PAD_COUNT) return;
     if (logging() && held[b] != (pressed ? 1 : 0))

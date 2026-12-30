@@ -163,6 +163,65 @@ static uint32_t velocity(uint32_t d0, const struct axis *a) {
     return d0;
 }
 
+/* $59DA initialises both scrolling planes with the same map bounds.
+ * Only the foreground limits are adjusted for the enlarged viewport. Read
+ * the original limits from the background, including after loading a save
+ * made with a different view. Never add the extension to an adjusted limit. */
+#define BG_LIMITS (0xFFE3ECu - 0xFFE3BEu)
+int cursor_map_width(void) {
+    if (!mouse_steering_active()) return 0;
+    return rw(CAM_XMAX + BG_LIMITS) - rw(CAM_XMIN + BG_LIMITS) + SCREEN_W;
+}
+
+/* A new mission starts with the original 320x224 limits. Saves can come
+ * from any view. Preserve the visible centre as the viewport changes. */
+void cursor_fit_view(int radar_inset) {
+    int prev_w = SCREEN_W + rw(CAM_XMIN) - rw(CAM_XMIN + BG_LIMITS);
+    int prev_h = SCREEN_H + rw(CAM_YMAX + BG_LIMITS) - rw(CAM_YMAX);
+    if (prev_w == fb_width && prev_h == fb_height) return;
+    int dy = (prev_h - fb_height) / 2;
+    /* Near the east edge there may be too little room to centre a new
+       base horizontally. Keep its yard clear of the fixed radar. */
+    if (prev_w == SCREEN_W && prev_h == SCREEN_H) {
+        int east = rw(CAM_XMAX) - rw(CAM_X) + SCREEN_W / 2;
+        int north = rw(CAM_Y) - rw(CAM_YMIN) + SCREEN_H / 2;
+        if (east < 32 + radar_inset)
+            dy = SCREEN_H / 2 - (north >= fb_height * 3 / 4 ? fb_height * 3 / 4 : fb_height / 4);
+    }
+    cursor_zoom((fb_width - prev_w) / 2, dy);
+}
+
+static void own_camera_limit(int ext, int extra_lines) {
+    int left = rw(CAM_XMIN + BG_LIMITS) + ext;
+    int bottom = rw(CAM_YMAX + BG_LIMITS) - extra_lines;
+    if (left > rw(CAM_XMAX)) left = rw(CAM_XMAX);
+    if (bottom < rw(CAM_YMIN)) bottom = rw(CAM_YMIN);
+    if (left != rw(CAM_XMIN)) ww(CAM_XMIN, left);
+    if (bottom != rw(CAM_YMAX)) ww(CAM_YMAX, bottom);
+}
+
+/* Host-only zoom. The map coordinate under the pointer is the foreground
+ * origin plus its signed game coordinates. Move both planes together, as
+ * $78CC does, and publish the two scroll words per axis before input runs.
+ * The renderer reads the cell grid directly, so a zoom needs no edge DMA. */
+void cursor_zoom(int dx, int dy) {
+    if (!mouse_steering_active()) return;
+    own_camera_limit(render_world_offset(), fb_height - SCREEN_H);
+    for (int axis = 0; axis < 2; axis++) {
+        int lo = rw(axis ? CAM_YMIN : CAM_XMIN);
+        int hi = rw(axis ? CAM_YMAX : CAM_XMAX);
+        if (hi > lo) hi--;  /* exclusive except on a pinned axis */
+        int pos = rw(CAM_X + axis * 2) + (axis ? dy : dx);
+        if (pos < lo) pos = lo;
+        if (pos > hi) pos = hi;
+        ww(CAM_X + axis * 2, pos);
+        ww(CAM_X + BG_LIMITS + axis * 2, pos);
+        int scroll = (axis ? pos : -pos) & 1023;
+        ww(0xffe3b6 + axis * 4, scroll);
+        ww(0xffe3b8 + axis * 4, scroll);
+    }
+}
+
 /* How far west of the cartridge's own screen the cursor may travel.
  *
  * The widened strip shows real map, and the cursor-to-map-cell conversion at
@@ -180,77 +239,27 @@ static uint32_t velocity(uint32_t d0, const struct axis *a) {
  *
  * Returns 0 unless widescreen gameplay is on, so the faithful path never sees
  * a negative cursor position and check-native keeps verifying these overrides. */
-/* The cartridge's own western camera limit, before we move it.
- *
- * CAM_XMIN is set once per mission (block $59DA writes $200) and is the
- * pixel column the camera may not scroll past. Widescreen draws a strip WEST
- * of the camera, so with the limit left alone the camera can walk until that
- * strip hangs off the map and goes black -- "we display a row to the left of
- * the map; we need to stop scrolling when we reach the end of the map".
- *
- * So we take the limit over, the same way mouse.c takes over the cursor's
- * clamp box: remember whatever the cartridge last set, and publish that plus
- * the strip width. The camera then stops a strip-width early and the strip is
- * always looking at real map.
- *
- * The remembered value is also the honest answer to "how much map is there to
- * the west", which is what the cursor extension must be measured against --
- * measuring against the limit we ourselves moved would collapse it to zero at
- * exactly the point it is needed. */
-/* The same argument applies BELOW the cartridge's own 224 lines, because a
- * taller view grows downwards. CAM_YMAX bounds the camera so that
- * camera + 224 lands exactly on the map's southern edge; with (fb_height-224)
- * extra lines below that, the camera has to stop that much earlier or the
- * extra lines hang off the map. Measured at the southern limit with a 256-line
- * view: CAM_Y pinned at 1311 either way, so lines 224-255 read cell row 48,
- * the all-zero ring outside the 32x32 playfield, and rendered as backdrop.
- *
- * Both limits are handled the same way and for the same reason, so they share
- * one function. */
-static int cam_xmin_rom = -1, cam_ymax_rom = -1;
-
-/* The limit we publish is clamped against the OTHER end of the camera's range,
- * because a view as wide as the map leaves it nowhere to go. Mission 1 and
- * mission 2 both give X 512..1216, which with the 320 the camera frames is a
- * world exactly 1024 pixels across; at fb_width 1024 the extension is 704 and
- * the two limits meet exactly. Meeting is fine -- the camera is simply pinned
- * and the whole map is on screen. CROSSING is not: min above max makes the two
- * clamps in scroll_axis pull opposite ways every frame. A map smaller than
- * this one would cross, so the clamp is here rather than assumed away.
- * With widescreen off both adjustments are 0 and this republishes the
- * cartridge's own values untouched, which is why check-native still passes. */
-static void own_camera_limit(int ext, int extra_lines) {
-    {   int cur = (int)(int16_t)rw(CAM_XMIN);
-        static int published = -1;
-        if (cur != published) cam_xmin_rom = cur;   /* the cartridge set it */
-        int want = cam_xmin_rom + ext;
-        int lim  = (int)(int16_t)rw(CAM_XMAX);
-        if (want > lim) want = lim;
-        if (want != cur) ww(CAM_XMIN, (int16_t)want);
-        published = want;
-    }
-    {   int cur = (int)(int16_t)rw(CAM_YMAX);
-        static int published = -1;
-        if (cur != published) cam_ymax_rom = cur;
-        int want = cam_ymax_rom - extra_lines;
-        int lim  = (int)(int16_t)rw(CAM_YMIN);
-        if (want < lim) want = lim;
-        if (want != cur) ww(CAM_YMAX, (int16_t)want);
-        published = want;
-    }
-}
-
 int cursor_west_extension(void) {
     if (!mouse_enabled() || !render_widescreen_gameplay()) return 0;
     int want = render_world_offset();
-    int floor_ = (cam_xmin_rom >= 0) ? cam_xmin_rom : (int)(int16_t)rw(CAM_XMIN);
-    int have = (int)(int16_t)rw(CAM_X) - floor_;
+    int have = rw(CAM_X) - rw(CAM_XMIN + BG_LIMITS);
     if (have < 0) have = 0;
     return want < have ? want : have;
 }
 
 static void scroll_axis(const struct axis *a) {
     CPU.cycles += a->c_entry;
+    /* A resize can require a jump of hundreds of pixels. This is not
+     * cursor motion. The ordinary edge clamp would transfer the entire
+     * correction into the pointer and, with coincident limits, alternate
+     * between min and max-1. A full-map axis has exactly one valid origin. */
+    int lo = rw(a->cmin), hi = rw(a->cmax), cam = rw(a->cam);
+    if (mouse_enabled() && (hi == lo || cam < lo || cam > hi)) {
+        int goal = cam < lo || hi == lo ? lo : hi - 1;
+        ww(a->out, goal - cam);
+        CPU.cycles += 46 + a->c_min_apply;
+        return;
+    }
     uint32_t d0, d1 = CPU.d[1], d2 = CPU.d[2];
 
     d0 = (uint16_t)rw(a->pos);                    /* moveq #0,d0 ; move.w   */
@@ -378,17 +387,6 @@ static void modern_band_scroll(void) {
         if (reach < 1) reach = 1;
         while (shift > 0 && ((int64_t)reach << (16 - shift)) < cap) shift--;
     }
-
-    /* Widescreen lets the cursor travel WEST of the cartridge's own screen,
-       into the strip of map drawn there. The scroll band has to move with it:
-       measured from the cartridge's edge it would start a whole strip-width
-       further in than the other three sides, which is what "the left scrolls
-       when you are far from the edge" was. ext is 0 unless widescreen
-       gameplay is on, so the faithful path is untouched. */
-    /* Still needed for the camera limits below; the scroll band no longer
-       uses it, because it now reads the clamp bound actually in force. */
-    int ext = cursor_west_extension();
-    (void)ext;
 
     /* Keep the camera off the part of the map the strip would hang over, west
        and south alike. Done before the scroll below, so the clamp it applies

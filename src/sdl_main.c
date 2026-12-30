@@ -5,17 +5,23 @@
  */
 #include "m68k.h"
 #include "hal.h"
+#include "frame_clock.h"
 #include "config.h"
 #include "splash.h"
+#include "settings.h"
 #include "vdp.h"
 #include "render.h"
 #include "psg.h"
 #include "ym2612.h"
 #include "savestate.h"
+#include "save_menu.h"
+#include "battle.h"
 #include "mouse.h"
+#include "battle_mouse.h"
 #include "cursor.h"
 #include "buildmenu.h"
 #include "menus.h"
+#include "menu_mouse.h"
 #include "skipintro.h"
 
 /* The FM mix peaks well below full scale; lift it to a usable level.
@@ -73,6 +79,17 @@ static binding_t BINDINGS[] = {
     { SDLK_TAB,    SDL_SCANCODE_TAB,    PAD_START, "Start" },
 };
 #define NBINDINGS ((int)(sizeof BINDINGS / sizeof BINDINGS[0]))
+static Uint8 custom_binding[PAD_COUNT];
+
+static int custom_key(const SDL_Event *e) {
+    if (e->type != SDL_KEYDOWN) return 0;
+    for (int i = 0; i < NBINDINGS; i++) {
+        const binding_t *b = &BINDINGS[i];
+        if (custom_binding[b->pad] && b->key != SDLK_UNKNOWN &&
+            (b->key == e->key.keysym.sym || b->scan == e->key.keysym.scancode)) return 1;
+    }
+    return 0;
+}
 
 static const char *PADNAME[PAD_COUNT] = {
     "up", "down", "left", "right", "a", "b", "c", "start"
@@ -109,6 +126,7 @@ static void apply_key_overrides(void) {
             if (BINDINGS[i].pad == pad) {
                 BINDINGS[i].key  = k;
                 BINDINGS[i].scan = SDL_GetScancodeFromKey(k);
+                custom_binding[pad] = 1;
                 break;
             }
         printf("binding %s -> %s\n", PADNAME[pad], SDL_GetKeyName(k));
@@ -138,9 +156,14 @@ static uint8_t *load_rom(const char *path, size_t *len) {
 }
 #endif
 
-/* The view this branch comes up at. 320 is the cartridge's; see the block in
-   main() for why the default lives here rather than in render.c. */
+/* Legacy width for fixed-scale, recorded and keyboard-only sessions. */
 #define WIDE_DEFAULT 400
+
+static void reset_audio(SDL_AudioDeviceID audio) {
+    if (!audio) return;
+    SDL_PauseAudioDevice(audio, 1);
+    SDL_ClearQueuedAudio(audio);
+}
 
 int main(int argc, char **argv) {
 #ifdef DB4A_LINKED
@@ -148,47 +171,38 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: %s [scale]\n", argv[0]);
         return 2;
     }
-    int scale = argc > 1 ? atoi(argv[1]) : 3;
+    int explicit_scale = argc > 1;
+    int scale = explicit_scale ? atoi(argv[1]) : 3;
 #else
     if (argc < 2) { fprintf(stderr, "usage: %s <rom> [scale]\n", argv[0]); return 2; }
-    int scale = (argc > 2) ? atoi(argv[2]) : 3;
+    int explicit_scale = argc > 2;
+    int scale = explicit_scale ? atoi(argv[2]) : 3;
 
     size_t romlen;
     uint8_t *rom = load_rom(argv[1], &romlen);
     if (!rom) return 1;
 #endif
     if (scale < 1) scale = 1;
+    if (scale > 32) scale = 32;
 
-    /* Widescreen (docs/widescreen.md), ON by default on this branch -- it is
-       what remaster is for. `wide = 320` in db4a.conf gives back the
-       cartridge's own view, and the cartridge's own 320 pixels are identical
-       either way, so that is a real off switch rather than an approximation.
-       400 rather than more because it is the width the play-testing and the
-       recordings are at; the ceiling is the map itself at FB_W.
-
-       Menus, the mentat and the cutscenes are 320-wide compositions with
-       nothing to anchor a wider one, but they do not need excluding here:
-       render.c gates the widened strip on the gameplay scene handlers and
-       centres the 320 composition everywhere else.
-
-       Read through cfg() so it can live in db4a.conf -- it is a player
-       setting. The headless binary deliberately keeps its own getenv AND its
-       own 320 default: a stray `wide =` line in a config file must not be able
-       to change the size of the frames the comparison tests render, and
-       neither must this default. That is why the flip lives here and not in
-       render.c's initialiser, which both binaries share. */
+    /* Give a new mouse session room to zoom both ways. Keep the
+       original view for explicit sizes, scales and recorded input. */
+    int default_zoom = !cfg("DB4A_TALL") && !cfg("DB4A_WIDE") &&
+                       !getenv("DB4A_REPLAY") && !getenv("DB4A_RECORD") &&
+                       !explicit_scale && cfg_bool("DB4A_MOUSE", 1);
+    if (default_zoom) {
+        fb_height = MAP_HEIGHT_100;
+        scale = 2;  /* keep the initial window at 1200 by 672 */
+    }
     { const char *t = cfg("DB4A_TALL");
       if (t) { int v = atoi(t);
                if (v >= 224 && v <= FB_H) fb_height = v;
                else printf("DB4A_TALL must be 224..%d\n", FB_H); } }
     { const char *w = cfg("DB4A_WIDE");
-      fb_width = WIDE_DEFAULT;
+      fb_width = default_zoom ? 600 : WIDE_DEFAULT;
       if (w) { int v = atoi(w);
                if (v >= 320 && v <= FB_W) fb_width = v;
                else printf("DB4A_WIDE must be 320..%d, using %d\n", FB_W, fb_width); }
-      printf("view: %dx%d window %dx%d%s\n", fb_width, fb_height,
-             fb_width * scale, fb_height * scale,
-             fb_width == 320 ? " (the cartridge's own)" : "");
       if (fb_width > 320) {
           printf("      widescreen: %d px of extra map on the left during play;\n",
                  fb_width - 320);
@@ -208,37 +222,33 @@ int main(int argc, char **argv) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 1;
     }
+    int width, height;
+    settings_window_size(scale, explicit_scale, &width, &height);
+    printf("view: %dx%d window %dx%d\n", fb_width, fb_height, width, height);
     SDL_Window *win = SDL_CreateWindow("Dune: The Battle for Arrakis",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        /* fb_width, NOT FB_W: the latter is the ALLOCATION width (512, enough
-           for the widest supported view), so sizing the window from it left a
-           fixed 512-wide window on every setting with the real content
-           letterboxed inside. */
-        fb_width * scale, fb_height * scale, SDL_WINDOW_RESIZABLE);
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, SDL_WINDOW_RESIZABLE);
+    if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); SDL_Quit(); return 1; }
     /* Fullscreen uses the DESKTOP flavour: it keeps the current display mode
        and scales into it rather than changing the monitor's resolution, so
        there is no mode switch and alt-tab behaves. */
-    if (cfg_bool("DB4A_FULLSCREEN", 0))
-        SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    if (cfg_bool("DB4A_FULLSCREEN", 0) && settings_fullscreen(win, 1))
+        fprintf(stderr, "fullscreen: %s\n", SDL_GetError());
 
     SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    /* Logical size makes SDL scale and letterbox, so aspect holds at any window
-       size or screen shape. It scales FRACTIONALLY though, which on pixel art
-       shows as uneven edges -- most obvious in fullscreen, where the factor is
-       rarely whole. DB4A_INTEGER=1 restricts it to whole multiples: cleaner,
-       at the cost of a wider border.
-
-       fb_width, not FB_W: FB_W is the ALLOCATION width (the widest view we
-       support), so sizing from it letterboxes the real content inside a
-       permanently 512-wide window. */
-    SDL_RenderSetLogicalSize(ren, fb_width, fb_height);
-    if (cfg_bool("DB4A_INTEGER", 0)) {
-        SDL_RenderSetIntegerScale(ren, SDL_TRUE);
-        printf("integer scaling: on\n");
-    }
+    if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    if (!ren) { fprintf(stderr, "renderer: %s\n", SDL_GetError()); SDL_Quit(); return 1; }
+    /* The first screen is always the splash or a menu. */
+    SDL_RenderSetLogicalSize(ren, 320, 224);
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24,
-        SDL_TEXTUREACCESS_STREAMING, fb_width, fb_height);
+        SDL_TEXTUREACCESS_STREAMING, FB_W, FB_H);
 
+    if (!tex) { fprintf(stderr, "texture: %s\n", SDL_GetError()); SDL_Quit(); return 1; }
+    if (display_init_hud(ren)) {
+        fprintf(stderr, "HUD texture: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+    display_upload(tex);
     SDL_GameController *gc = NULL;
     for (int i = 0; i < SDL_NumJoysticks(); i++)
         if (SDL_IsGameController(i)) { gc = SDL_GameControllerOpen(i); break; }
@@ -254,6 +264,8 @@ int main(int argc, char **argv) {
        produces samples in frame-sized bursts, and queueing keeps all the state
        on this thread. DB4A_MUTE=1 skips opening the device entirely. */
     SDL_AudioDeviceID audio = 0;
+    Uint32 audio_block = 0;
+    unsigned long skipped_pictures = 0;
     if (!cfg_bool("DB4A_MUTE", 0)) {
         SDL_AudioSpec want, have;
         SDL_zero(want);
@@ -265,7 +277,8 @@ int main(int argc, char **argv) {
         if (!audio)
             fprintf(stderr, "audio: %s (continuing silent)\n", SDL_GetError());
         else {
-            SDL_PauseAudioDevice(audio, 0);
+            /* Start playback only once we have a small cushion for vsync. */
+            audio_block = have.size;
             printf("audio: %d Hz, %d channel(s)\n", have.freq, have.channels);
         }
     }
@@ -281,9 +294,8 @@ int main(int argc, char **argv) {
        what that costs at the Z80 interleave. */
     if (cfg_bool("DB4A_MOUSE", 1)) {
         mouse_enable(1);
-        menu_enable(1);
         menus_enable(1);
-        printf("mouse control: on -- left=A, right=B, middle=C\n");
+        printf("mouse control: left selects, drag selects a group, right moves or attacks\n");
         printf("               the cursor goes where you point; the outer %d px\n",
                cursor_scroll_band());
         printf("               scroll the map (DB4A_MOUSE_EDGE, DB4A_SCROLL_MAX)\n");
@@ -302,13 +314,17 @@ int main(int argc, char **argv) {
              audio_gain, cfg_bool("DB4A_MUTE", 0) ? "yes" : "no",
              st ? st : "build/state.db4a", ky ? ky : "(default)",
              skipintro_armed() ? "yes" : "no"); }
-    printf("controls: arrows = D-pad, Q/W/E = A/B/C, Enter = Start, Esc = quit\n");
-    printf("          also accepted: Z/X/C, Space = A, Alt = B, Shift = C, Tab = Start\n");
+    printf("controls: arrows = D-pad, Q/W/E = A/B/C, Enter = Start, Esc = menu / back\n");
+    printf("          also accepted: Z/X/C, Space = A, Alt = B, Tab = Start\n");
+    printf("          Battle: Shift adds or queues, Ctrl+number sets a group, A attack-moves, S stops\n");
     printf("          remap with DB4A_KEYS=\"a=q,b=w,c=e\"\n");
-    printf("          F5 saves a state, F9 loads it (DB4A_STATE sets the path)\n");
+    printf("          F5 saves a state, F8 loads it (DB4A_STATE sets the path)\n");
+    printf("          Mouse wheel zooms the battlefield\n");
+    printf("          F6 opens Save Game, F7 opens Load Game\n");
+    printf("          F9 opens settings, F11 toggles fullscreen\n");
     printf("          P pauses, ` or F fast-forwards while held\n");
     if (skipintro_armed())
-        printf("          Start skips the intro (skipintro = 0 to sit through it)\n");
+        printf("          Click or press Start to skip the intro (skipintro = 0 to sit through it)\n");
     printf("          DB4A_LOG_PAD=1 names every key SDL reports\n");
 
     /* DB4A_RECORD=<file> captures play; DB4A_REPLAY=<file> plays it back. */
@@ -317,7 +333,7 @@ int main(int argc, char **argv) {
     if (recpath) inputlog_record_open(recpath);
     int replaying = reppath ? inputlog_replay_open(reppath) : 0;
     if (replaying && inputlog_replay_has_mouse()) {
-        mouse_enable(1); menu_enable(1); menus_enable(1);
+        mouse_enable(1); menus_enable(1);
         printf("recording contains mouse motion -- steering enabled for replay\n");
     }
     if (replaying)
@@ -325,84 +341,136 @@ int main(int argc, char **argv) {
 
     /* Say what this build is before the cartridge's own title appears. Held
        for a few seconds or until a key, and skipped entirely by splash = 0. */
+    int dialog = 0;
     for (int sf = 0, hold = splash_frames(); sf < hold; sf++) {
         SDL_Event se;
         int skip = 0;
         while (SDL_PollEvent(&se)) {
             if (se.type == SDL_QUIT) { SDL_Quit(); return 0; }
+            if (se.type == SDL_MOUSEBUTTONDOWN && !replaying && mouse_enabled())
+                skipintro_request();
+            if (se.type == SDL_KEYDOWN && !se.key.repeat &&
+                (se.key.keysym.sym == SDLK_F9 || se.key.keysym.sym == SDLK_ESCAPE)) {
+                dialog = se.key.keysym.sym == SDLK_F9 ? MENU_DISPLAY : MENU_PAUSE;
+                skip = 1;
+                break;
+            }
             if (se.type == SDL_KEYDOWN || se.type == SDL_MOUSEBUTTONDOWN ||
                 se.type == SDL_CONTROLLERBUTTONDOWN) skip = 1;
         }
         if (skip) break;
         splash_draw((unsigned)sf);
-        SDL_UpdateTexture(tex, NULL, FB, FB_W * 3);
-        SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, NULL, NULL);
+        display_upload(tex);
+        display_game(ren, tex);
         SDL_RenderPresent(ren);
         SDL_Delay(20);
     }
 
     int running = 1;
     unsigned frames = 0;
-    uint8_t key_state[PAD_COUNT] = {0};   /* what the keyboard asked for last frame */
+    uint8_t key_state[PAD_COUNT] = {0};   /* keyboard and mouse last frame */
     int paused = 0;
+    Uint8 blocked[SDL_NUM_SCANCODES] = {0};
     static uint8_t held_scan[SDL_NUM_SCANCODES];   /* for the DB4A_LOG_PAD dump */
     /* Resume a state at startup, so a session can begin mid-mission rather
        than replaying from boot. */
     { const char *lp = getenv("DB4A_LOAD");
       if (lp) { uint32_t npc = 0, nf = 0;
                 int r = savestate_read(lp, &npc, &nf);
-                if (r == 0) { pc = npc; frames = nf;
+                if (r == 0) { pc = npc; frames = nf; skipintro_resume(frames);
                               printf("resumed %s at frame %u\n", lp, nf); }
                 else printf("could not load %s (code %d)\n", lp, r); } }
 
-    /* Anchor pacing to the frame we are STARTING from, not to zero. The frame
-       delay is computed as t0 + frames/PAL_HZ, so resuming a state at frame
-       6001 without this puts the first target two minutes in the future and
-       the window sleeps instead of running -- which looks exactly like a
-       hang. */
-    Uint64 t0 = SDL_GetTicks64() - (Uint64)(frames * 1000.0 / PAL_HZ);
+    /* A loaded mission still has the previous view's camera limits.
+       Fit it before the first input poll overwrites those limits. */
+    if (!replaying && !recpath) display_fit_map(ren);
+
+    double deadline = SDL_GetTicks64();
+    double draw_ms = 0;
+    double last_present = deadline;
+    int was_fast = 0;
+    /* The title reads its controller every other frame. Keep fast taps
+       visible through that poll, even when 4K presentation took longer
+       than the physical press. Live input only, before recording. */
+    Uint8 pulse[PAD_COUNT] = {0}, mouse_down[PAD_COUNT] = {0};
     while (running) {
+        double zoom_steps = 0;
         SDL_Event e;
-        while (SDL_PollEvent(&e)) {
+        while (!dialog && SDL_PollEvent(&e)) {
+            /* Only the press starts a menu gesture. Swallow it here even
+             * when the pointer is already over a title button. */
+            if (!replaying && !paused && mouse_enabled() && skipintro_armed() &&
+                e.type == SDL_MOUSEBUTTONDOWN) {
+                skipintro_request();
+                continue;
+            }
+            if (!replaying && !paused &&
+                (menu_mouse_event(ren, &e, frames, &dialog) ||
+                 (!custom_key(&e) && battle_mouse_event(ren, &e, frames)))) {
+                /* Consumed hotkeys must also bypass held-key pad polling. */
+                if (e.type == SDL_KEYDOWN) blocked[e.key.keysym.scancode] = 1;
+                continue;
+            }
             if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) {
-                /* Pad state is POLLED once per frame below, not derived from
-                   these events. Auto-repeat emits a KEYUP/KEYDOWN pair per
-                   repeat: the repeat flag marks the KEYDOWN but NOT the KEYUP,
-                   so an event-driven binding released the button mid-hold and
-                   never pressed it again -- "A" logged DOWN then immediately up
-                   while the key was still held. Polling cannot see repeat at
-                   all. Events are still used for quit and for diagnostics. */
-                if (e.key.keysym.sym == SDLK_ESCAPE) running = 0;
+                /* Poll held keys below to avoid false releases on repeat.
+                   Only a physical press should start a new pulse. */
+                if (e.type == SDL_KEYUP) blocked[e.key.keysym.scancode] = 0;
+                if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+                    if (e.key.keysym.sym == SDLK_ESCAPE) {
+                        blocked[e.key.keysym.scancode] = 1;
+                        dialog = replaying || paused ? MENU_PAUSE : menu_escape(frames);
+                        continue;
+                    }
+                    for (int i = 0; i < NBINDINGS; i++)
+                        if (BINDINGS[i].key == e.key.keysym.sym ||
+                            BINDINGS[i].scan == e.key.keysym.scancode)
+                            pulse[BINDINGS[i].pad] = 2;
+                    if (e.key.keysym.sym == SDLK_F9) { dialog = MENU_DISPLAY; break; }
+                }
                 if (e.type == SDL_KEYDOWN && !e.key.repeat &&
                     e.key.keysym.sym == SDLK_F11) {
-                    Uint32 fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP;
-                    SDL_SetWindowFullscreen(win, fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-                    printf(fs ? "windowed\n" : "fullscreen\n");
+                    int fs = settings_is_fullscreen(win);
+                    if (settings_fullscreen(win, !fs))
+                        fprintf(stderr, "fullscreen: %s\n", SDL_GetError());
+                    else printf(fs ? "windowed\n" : "fullscreen\n");
                 }
                 if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                     if (e.key.keysym.sym == SDLK_p) {
+                        battle_mouse_cancel();
+                        menu_mouse_cancel();
                         paused = !paused;
+                        deadline = SDL_GetTicks64();
                         printf(paused ? "paused\n" : "resumed\n");
-                        if (audio) SDL_ClearQueuedAudio(audio);
+                        reset_audio(audio);
                     }
                 }
                 /* Save states. The cartridge has no SRAM, so without these a
                    mission has to be played in one sitting. Emulation is
                    unaffected either way -- this is convenience, not fidelity. */
                 if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-                    const char *sp = cfg("DB4A_STATE");
-                    if (!sp) sp = "build/state.db4a";
+                    const char *sp = quick_path();
+                    if (!replaying && e.key.keysym.sym == SDLK_F6 &&
+                        (battle_active() || (menus_ready() && menus_screen() == MENU_MISSION))) {
+                        dialog = MENU_SAVE;
+                        break;
+                    }
+                    if (!replaying && e.key.keysym.sym == SDLK_F7) {
+                        dialog = MENU_LOAD;
+                        break;
+                    }
                     if (e.key.keysym.sym == SDLK_F5) {
                         printf(savestate_write(sp, pc, frames) == 0
                                ? "state saved to %s\n" : "could not save to %s\n", sp);
-                    } else if (e.key.keysym.sym == SDLK_F9) {
+                    } else if (e.key.keysym.sym == SDLK_F8) {
                         uint32_t npc = 0;
                         uint32_t nf = 0;
                         int r = savestate_read(sp, &npc, &nf);
-                        if (r == 0) { pc = npc; frames = nf;
-                                      t0 = SDL_GetTicks64() - (Uint64)(frames * 1000.0 / PAL_HZ);
+                        if (r == 0) { battle_mouse_cancel(); menu_mouse_cancel(); menus_close(); pc = npc; frames = nf;
+                                      skipintro_resume(frames);
+                                      if (!replaying && !recpath) display_fit_map(ren);
+                                      deadline = SDL_GetTicks64();
+                                      reset_audio(audio);
                                       printf("state loaded from %s (frame %u)\n", sp, nf); }
                         else printf("could not load %s (%s)\n", sp,
                                     r == -2 ? "not a db4a state, or a different version"
@@ -420,18 +488,25 @@ int main(int argc, char **argv) {
                                 SDL_GetKeyName(e.key.keysym.sym),
                                 SDL_GetScancodeName(e.key.keysym.scancode));
                 }
+            } else if (e.type == SDL_MOUSEWHEEL) {
+                if (!replaying && !recpath && mouse_steering_active() && !buildmenu_open())
+                    zoom_steps += wheel_steps(&e.wheel);
             } else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) {
-                /* Left is A, right is B, middle is C -- the arrangement a modern
-                   RTS player expects, mapped onto the three-button pad. */
+                /* Placement, special targeting and noninteractive pages use pad actions. */
                 if (mouse_enabled() && !replaying) {
                     int down = (e.type == SDL_MOUSEBUTTONDOWN);
+                    if (down && paused) continue;
+                    int w, h;
+                    SDL_RenderGetLogicalSize(ren, &w, &h);
+                    if (down && (e.button.x < 0 || e.button.y < 0 ||
+                                 e.button.x >= w || e.button.y >= h)) continue;
                     int pad = -1;
                     if (e.button.button == SDL_BUTTON_LEFT)   pad = PAD_A;
                     else if (e.button.button == SDL_BUTTON_RIGHT)  pad = PAD_B;
                     else if (e.button.button == SDL_BUTTON_MIDDLE) pad = PAD_C;
                     if (pad >= 0) {
-                        pad_set(pad, down);
-                        inputlog_record(frames, pad, down);
+                        mouse_down[pad] = down;
+                        if (down) pulse[pad] = 2;
                     }
                 }
             } else if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) {
@@ -450,6 +525,62 @@ int main(int argc, char **argv) {
             }
         }
 
+        if (!running || dialog == MENU_EXIT) break;
+        if (dialog) {
+            battle_mouse_cancel();
+            menu_mouse_cancel();
+            memset(pulse, 0, sizeof pulse);
+            memset(mouse_down, 0, sizeof mouse_down);
+            reset_audio(audio);
+            /* The dialog consumes releases from all devices. Release live
+               buttons now, while preserving the replay's own held inputs. */
+            if (!replaying) {
+                for (int i = 0; i < PAD_COUNT; i++) {
+                    if (pad_pressed(i)) inputlog_record(frames, i, 0);
+                    pad_set(i, 0);
+                }
+                memset(key_state, 0, sizeof key_state);
+            }
+            if (dialog == MENU_PAUSE) {
+                running = pause_dialog(ren);
+                display_game(ren, tex);
+                SDL_RenderPresent(ren);
+            } else if (dialog == MENU_DISPLAY) {
+                running = settings_dialog(win, ren, tex, replaying || recpath != NULL);
+            } else if (dialog == MENU_SKIRMISH) {
+                running = skirmish_dialog(ren, frames);
+                display_game(ren, tex);
+                SDL_RenderPresent(ren);
+            } else {
+                enum save_result result = save_dialog(ren, dialog == MENU_SAVE,
+                    menus_screen() == MENU_MISSION, recpath != NULL, &pc, &frames);
+                running = result != SAVE_QUIT;
+                if (result == SAVE_LOADED || result == SAVE_RESUME_MISSION) {
+                    menus_close();
+                    paused = 0;
+                    skip_fade = 0;
+                    skipintro_resume(frames);
+                    /* Resume through the game's normal Options exit. Its
+                     * return stack restores the battlefield and palette. */
+                    if (result == SAVE_RESUME_MISSION) {
+                        menus_open(MENU_MISSION);
+                        menus_queue(MENU_BACK, 160, 196);
+                    }
+                    if (!replaying && !recpath) display_fit_map(ren);
+                    display_frame(ren, tex);
+                }
+                display_game(ren, tex);
+                SDL_RenderPresent(ren);
+            }
+            dialog = 0;
+            /* A held Enter must not skip the intro or issue a command. */
+            int count;
+            const Uint8 *down = SDL_GetKeyboardState(&count);
+            memcpy(blocked, down, SDL_min(count, SDL_NUM_SCANCODES));
+            deadline = SDL_GetTicks64();
+            continue;
+        }
+
         /* Sample the real keyboard state for this frame. A key that went up and
            back down within one frame (exactly what auto-repeat does) reads as
            held, which is correct: the user never let go. */
@@ -457,7 +588,10 @@ int main(int argc, char **argv) {
             int nks = 0;
             const Uint8 *ks = SDL_GetKeyboardState(&nks);
             int want[PAD_COUNT];
-            for (int p = 0; p < PAD_COUNT; p++) want[p] = 0;
+            for (int p = 0; p < PAD_COUNT; p++) {
+                want[p] = mouse_down[p] || pulse[p];
+                if (pulse[p]) pulse[p]--;
+            }
             /* Walk the keys that are actually down and ask SDL what symbol each
                one produces, rather than guessing which scancode a symbol lives
                on. SDL_GetScancodeFromKey answers that second question and can
@@ -466,7 +600,8 @@ int main(int argc, char **argv) {
                on either the produced symbol or the physical position covers
                every layout. */
             for (int i = 0; i < nks && i < SDL_NUM_SCANCODES; i++) {
-                if (!ks[i]) continue;
+                if (!ks[i]) { blocked[i] = 0; continue; }
+                if (blocked[i]) continue;
                 SDL_Keycode k = SDL_GetKeyFromScancode((SDL_Scancode)i);
                 for (int j = 0; j < NBINDINGS; j++)
                     if (BINDINGS[j].scan == (SDL_Scancode)i || BINDINGS[j].key == k)
@@ -502,25 +637,27 @@ int main(int argc, char **argv) {
            than queue minutes of it. Purely a frontend convenience -- the
            emulation runs exactly the same frames either way. */
         const Uint8 *ks_ff = SDL_GetKeyboardState(NULL);
-        int fast = ks_ff[SDL_SCANCODE_GRAVE] || ks_ff[SDL_SCANCODE_F];
+        int fast = (ks_ff[SDL_SCANCODE_GRAVE] && !blocked[SDL_SCANCODE_GRAVE]) ||
+                   (ks_ff[SDL_SCANCODE_F] && !blocked[SDL_SCANCODE_F]);
 
         if (paused) { SDL_Delay(16); continue; }
+        if (fast != was_fast) {
+            reset_audio(audio);
+            deadline = SDL_GetTicks64();
+            was_fast = fast;
+        }
 
-
-        /* Mouse steering runs after the keyboard has been applied, and only
-           when the keyboard is not asking for a direction. The keyboard always
-           wins: menus the steering does not recognise -- the construction yard
-           build list, for one -- are navigated with the d-pad, and suppressing
-           it whenever mouse mode was on made those unusable. */
-        /* Hide the system pointer exactly while the game is drawing its own,
-           so there is never a second cursor on screen. Menus and cutscenes have
-           no game cursor, so the pointer comes back there -- otherwise the
-           window looks broken when the mouse does nothing. SDL only hides it
-           over our window, so the desktop is unaffected. */
+        /* SDL events are logical already. Polled positions are window
+           coordinates and must use the exact same viewport as presentation. */
+        int wx, wy, px, py;
+        SDL_GetMouseState(&wx, &wy);
+        if (zoom_steps) display_zoom(ren, wx, wy, zoom_steps);
+        int inside = display_pointer(ren, wx, wy, &px, &py);
+        int on_button = !replaying && menu_mouse_hover(ren, wx, wy, px, py);
         if (mouse_enabled()) {
             static int keep = -1;
             if (keep < 0) keep = cfg_bool("DB4A_SYSCURSOR", 0);
-            int want_hidden = !keep && mouse_steering_active();
+            int want_hidden = inside && !keep && !on_button && !menus_screen() && mouse_steering_active();
             static int hidden = -1;
             if (want_hidden != hidden) {
                 hidden = want_hidden;
@@ -529,47 +666,13 @@ int main(int argc, char **argv) {
         }
 
         if (mouse_enabled() && !replaying) {
-            const Uint8 *kd = SDL_GetKeyboardState(NULL);
-            int kbd_dir = 0;
-            for (int i = 0; i < NBINDINGS; i++) {
-                int p = BINDINGS[i].pad;
-                if (p > PAD_RIGHT) continue;
-                SDL_Scancode sc = SDL_GetScancodeFromKey(BINDINGS[i].key);
-                if (kd[BINDINGS[i].scan] ||
-                    (sc != SDL_SCANCODE_UNKNOWN && kd[sc])) { kbd_dir = 1; break; }
-            }
-            if (!kbd_dir) {
-                int wx, wy;
-                SDL_GetMouseState(&wx, &wy);
-                float gx = 0, gy = 0;
-                SDL_RenderWindowToLogical(ren, wx, wy, &gx, &gy);
-                /* The console owns the d-pad while it is open. Running both
-                   would have them fight over the same four buttons, and would
-                   have mouse_steer writing map-cursor variables underneath a
-                   screen that is not the map. */
-                /* Both are called unconditionally -- each consumes its own
-                   screen probe every frame, and a probe read late reports a
-                   stale screen. Each touches the pad only while its own screen
-                   is up, so they cannot collide. */
-                /* Into GAME coordinates.
-                 *
-                 * SDL hands back logical coordinates, which span the whole
-                 * framebuffer -- 0..399 in widescreen. Every steering routine
-                 * works in the cartridge's own 0..319 space, because that is
-                 * what the cell layouts and cursor variables are expressed in.
-                 * Widescreen draws the picture shifted right by
-                 * render_world_offset(), so the two differ by exactly that,
-                 * and passing the logical value straight through puts the
-                 * pointer in the wrong cell. */
-                int px = (int)gx - render_world_offset();
-                int py = (int)gy;
-                int on_console = buildmenu_steer(px, py);
-                int on_menu    = menus_steer(px, py);
-                if (!on_console && !on_menu)
-                    mouse_steer(px, py);
+            int kbd_dir = key_state[PAD_UP] || key_state[PAD_DOWN] ||
+                          key_state[PAD_LEFT] || key_state[PAD_RIGHT];
+            if (!kbd_dir && !on_button) {
+                if (!menus_steer(px, py) && inside) mouse_steer(px, py);
                 /* Recorded in GAME pixels too, so a session recorded at one
                    width replays correctly at another. */
-                inputlog_record_mouse(frames, px, py);
+                if (inside || menus_screen()) inputlog_record_mouse(frames, px, py);
             }
         }
 
@@ -596,9 +699,7 @@ int main(int argc, char **argv) {
             int dir_held = pad_dir_held();
             int mx, my;
             if (!dir_held && inputlog_replay_mouse(frames, &mx, &my)) {
-                int on_console = buildmenu_steer(mx, my);
-                int on_menu    = menus_steer(mx, my);
-                if (!on_console && !on_menu) mouse_steer(mx, my);
+                if (!menus_steer(mx, my)) mouse_steer(mx, my);
             }
         }
 
@@ -610,13 +711,8 @@ int main(int argc, char **argv) {
         { unsigned before = frames;
           pc = skipintro_step(pc, &frames);
           if (frames != before) {
-              /* The pacing deadline is measured from t0 in frames, so a jump
-                 of 2000-odd would put the next target 40 seconds out and the
-                 loop would sleep through it. Rebase onto the frame we landed
-                 on, and drop the audio already handed to the device -- it is
-                 the last quarter-second of the intro. */
-              t0 = SDL_GetTicks64() - (Uint64)(frames * 1000.0 / PAL_HZ);
-              if (audio) SDL_ClearQueuedAudio(audio);
+              deadline = SDL_GetTicks64();
+              reset_audio(audio);
               /* The soundtrack is part of the fast-forwarded state, so the piece
                  scoring the title sequence is joined 43-odd seconds in: whatever
                  was playing at the press cuts to silence for the 0.7 s the skip
@@ -641,13 +737,15 @@ int main(int argc, char **argv) {
         /* Drain the chip into the device. If the queue runs long -- the
            window was dragged, or a frame took too long -- drop the backlog
            rather than let latency grow without bound. */
+        Uint32 queued = 0;
+        unsigned reserve = audio_reserve(draw_ms, audio_block);
         if (audio) {
             /* Mix both chips, same as the headless WAV path. The YM2612 is
                stereo with per-channel panning; the PSG is mono and goes to
                both sides. Reading only the PSG -- which this did at first --
                plays silence, because Dune mutes it and drives everything
                through the FM chip. */
-            static unsigned long audio_clears, audio_truncations;
+            static unsigned long audio_clears, audio_truncations, empty;
             int16_t ybuf[8192], pbuf[4096], mix[8192];
             size_t yn = ym_read_samples(ybuf, 8192);
             size_t pn = psg_read_samples(pbuf, 4096);
@@ -673,43 +771,63 @@ int main(int argc, char **argv) {
                 mix[i * 2]     = (int16_t)l;
                 mix[i * 2 + 1] = (int16_t)r;
             }
-            if (frames_out && !fast)
-                SDL_QueueAudio(audio, mix, (Uint32)(frames_out * 2 * sizeof mix[0]));
+            if (frames_out && !fast) {
+                Uint32 bytes = (Uint32)(frames_out * 2 * sizeof mix[0]);
+                SDL_QueueAudio(audio, mix, bytes);
+                queued = SDL_GetQueuedAudioSize(audio);
+                if (SDL_GetAudioDeviceStatus(audio) == SDL_AUDIO_PAUSED) {
+                    if (queued >= reserve + 2 * audio_block) SDL_PauseAudioDevice(audio, 0);
+                } else if (queued <= bytes) empty++;
+            }
             if (getenv("DB4A_LOG_AUDIO")) {
                 static unsigned long tot, calls;
                 tot += frames_out; calls++;
                 if ((calls % 100) == 0)
                     fprintf(stderr, "[audio] %lu samples over %lu frames (%.1f/frame), "
-                            "queue=%u B, pending ym=%zu psg=%zu, clears=%lu trunc=%lu\n",
-                            tot, calls, (double)tot / calls, SDL_GetQueuedAudioSize(audio),
-                            ym_available(), psg_available(), audio_clears, audio_truncations);
+                            "queue=%u B, pending ym=%zu psg=%zu, clears=%lu trunc=%lu skipped=%lu empty=%lu view=%dx%d\n",
+                            tot, calls, (double)tot / calls, queued,
+                            ym_available(), psg_available(), audio_clears, audio_truncations,
+                            skipped_pictures, empty, fb_width, fb_height);
             }
             /* Drop a backlog rather than let latency grow without bound. */
-            if (SDL_GetQueuedAudioSize(audio) > PSG_RATE * 2 * sizeof(int16_t) / 4) {
+            if (queued > reserve + PSG_RATE * 2 * sizeof(int16_t) / 4) {
                 audio_clears++;
-                SDL_ClearQueuedAudio(audio);
+                reset_audio(audio);
+                queued = 0;
             }
             if (frames_out >= 4096) audio_truncations++;
         }
 
-        render_frame();
-        SDL_UpdateTexture(tex, NULL, FB, FB_W * 3);   /* pitch is the allocation */
-        SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, NULL, NULL);
-        SDL_RenderPresent(ren);
+        if (!replaying && !recpath) display_fit_map(ren);
+        /* A slow render or vsync must never cost a simulation or audio tick. */
+        double start = SDL_GetTicks64();
+        /* Keep the UI responsive even if simulation alone is too slow
+         * to refill the audio reserve. */
+        if (fast || frame_due_for_display(&deadline, start, queued, audio_block, reserve) ||
+            start - last_present >= 500) {
+            display_frame(ren, tex);
+            display_game(ren, tex);
+            battle_mouse_draw(ren);
+            SDL_RenderPresent(ren);
+            /* Cover slow swaps immediately, then lower latency as they improve. */
+            last_present = SDL_GetTicks64();
+            double elapsed = last_present - start;
+            draw_ms = SDL_max(draw_ms * 0.9, SDL_min(elapsed, 500.0));
+        } else {
+            render_prepare();
+            skipped_pictures++;
+        }
         frames++;
-
-        /* Pace to PAL rate when vsync is not doing it for us. */
-        /* PAL is 49.7015 Hz, not 50: pacing at 50 runs the game 0.6% fast. */
-        Uint64 target = fast ? 0 : t0 + (Uint64)(frames * 1000.0 / PAL_HZ);
-        Uint64 now = SDL_GetTicks64();
-        if (now < target) SDL_Delay((Uint32)(target - now));
+        double wait = deadline - SDL_GetTicks64();
+        if (!fast && wait >= 1) SDL_Delay((Uint32)wait);
     }
 
     inputlog_record_close();
     printf("ran %u frames, %lu blocks\n", frames, m68k_blocks_run);
     invariant_report();
     pad_report();
+    menu_mouse_close();
+    display_close_hud();
     SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win);
     SDL_Quit();
     return 0;

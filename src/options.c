@@ -2,6 +2,8 @@
  * selected row, D5/A5 the last effect and track, D6 the last row,
  * D7/A3 the two preview indices. A4 adds the two mission-only rows. */
 #include "unit_internal.h"
+#include "menus.h"
+#include "skirmish.h"
 
 enum { MUSIC = 0xffdc50, EFFECTS = 0xffdc51, VIEW = 0xffbf7c,
        SONGS = 0x87f3c, SOUNDS = 0x87fd4, REFRESH = 0x21492 };
@@ -22,6 +24,9 @@ static uint32_t setup(void) {
         save_regs(3, 7, 2, 5);
         CPU.a[7] -= 12;
         CPU.a[4] = sx16(m68k_read16(CPU.a[7] + 52));
+        /* Esc during setup belongs to Options. Queue Back until the
+         * first input poll, even while the screen is still fading in. */
+        menus_open(CPU.a[4] ? MENU_MISSION : MENU_OPTIONS);
         CPU.d[6] = CPU.d[7] = CPU.a[3] = 0;
         CPU.d[5] = CPU.a[5] = UINT32_MAX;
         m68k_write16(CPU.a[7] + 6, 0);
@@ -56,6 +61,7 @@ static uint32_t setup(void) {
     case 0x20eb0:
         CPU.a[7] += 6;
         move_word(0, CPU.a[4]);
+        if (skirmish.active && menus_enabled()) return resume(30, 0x20ede);
         return resume(30, CPU.z ? 0x20ede : 0x20eb6);
     case 0x20eb6: case 0x20ec8:
         if (pc == 0x20ec8) CPU.a[7] += 6;
@@ -126,6 +132,7 @@ static uint32_t input(void) {
     switch (pc) {
     case 0x20f1a: return call(28, 0x4d46, 0x20f20);
     case 0x20f20:
+        CPU.d[0] = menus_input(CPU.a[4] ? MENU_MISSION : MENU_OPTIONS, CPU.d[0]);
         word(3, CPU.d[0]);
         slot_word(CPU.a[4]);
         push_word(CPU.d[3]);
@@ -393,6 +400,7 @@ static uint32_t finish(void) {
         cmp16(CPU.d[3], 'S');
         return resume(38, CPU.z ? 0x214c6 : 0x20f1a);
     case 0x214c6:
+        menus_close();
         word(0, CPU.a[5]);
         cmp16(CPU.d[0], -1);
         return resume(26, CPU.z ? 0x214da : 0x214ce);

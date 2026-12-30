@@ -1,7 +1,22 @@
 # db4a
 
-A native rebuild of **Dune: The Battle for Arrakis** (Mega Drive, 1993), for
-Linux and Windows.
+An unofficial native port of **Dune: The Battle for Arrakis** (Mega Drive, 1993).
+Play the campaign or fight a **[skirmish](#skirmish) on 27 maps** as
+Atreides, Harkonnen, or Ordos.
+
+**[Download for Windows and Linux](https://github.com/Vegasq/db4a/releases/tag/remaster-latest)** ·
+[Website and screenshots](https://vegasq.github.io/db4a/) ·
+[Build from source](#requirements)
+
+| In the game | What to do |
+|---|---|
+| [Start a battle](#skirmish) | Click through the intro, choose **Skirmish**, then pick a map and both houses. |
+| [Command units](#mouse-control) | Drag to select, right-click to move or attack, and hold Shift to queue orders. |
+| [Zoom the battlefield](#display-settings) | Use the mouse wheel to zoom around the pointer. The radar and HUD keep their size. **F9** opens display settings. |
+| [Save and resume](#saved-games) | **F6** opens Save Game. Use **F7** or **Load Game** on the title screen to resume. |
+| [Open the menu](#controls) | **Esc** opens Options. Choose **Exit Game** to quit. |
+
+## Standalone build
 
 **The game runs without a cartridge file.** The default build links the
 native gameplay and sound code with the extracted game resources.
@@ -43,35 +58,36 @@ explain which resources are linked and what still uses legacy pointers.
 
 On start-up the game shows a short notice saying that this is an unofficial
 native port, not a Sega release and not connected to the rights holders, and
-where the source lives. Any key dismisses it; `splash = 0` in `db4a.conf`
-turns it off. Please leave it on in anything you hand to someone else.
+where the source lives. Any key dismisses the notice. A mouse click during
+the notice or intro takes you straight to the title menu. Enter or Start
+also skips the intro. Set `skipintro = 0` to watch the whole sequence.
+`splash = 0` hides the notice. Please leave it on in anything you hand to someone else.
 
 ## Status
 
-Mission one is playable end to end and can be won or lost. All three houses
-load and play. There is sound.
+All three houses are playable. Replays cover mission progression, victory,
+and defeat. Skirmish tests cover all **162** combinations of terrain and
+opposing houses. See [Testing](#testing) for the checks you can run locally.
 
 | | |
 |---|---|
 | **CPU** | 19667/19667 SingleStepTests m68000 vectors |
 | **Z80** | zexdoc, plus per-instruction T-state timing |
-| **Rendering** | menus pixel-exact against Genesis-Plus-GX; gameplay 99.2% |
-| **Audio** | YM2612 + PSG, audible; fidelity work outstanding |
-| **Pacing** | PAL 49.7015 Hz, 0.0002% drift |
-| **Build** | ~35 s from clean, no warnings |
+| **Rendering** | Reference comparison with Genesis Plus GX, pixel-exact menus and 99.2% gameplay agreement in the recorded tests |
+| **Audio** | YM2612 and PSG at 44.1 kHz |
+| **Pacing** | 49.7015 Hz PAL simulation target, with adaptive display timing |
 
-The fidelity policy is **faithful first**: phase one matches the cartridge so
-that a reference emulator stays usable as a correctness oracle. Conveniences
-like save states are frontend-only and never alter emulation.
+The [reference build](#how-it-works) lets us compare native routines with
+the original game. The standalone player adds group orders, skirmish, and
+mouse-driven menus. Those changes can affect how a battle plays out.
 
 ### Known limitations
 
-- **In-game audio is not yet right.** Both chips work and the music plays, but
-  balance and pacing are off. SSG-EG is parsed and ignored. Tracked, with
-  everything already measured and ruled out, in the task notes.
-- **Gameplay rendering is 99.2%, not 100%.** The residual is unit *positions* a
-  pixel or two out, not anything drawn incorrectly — closing it needs
-  cycle-exact 68000 timing.
+- **Sound fidelity.** The mix and some FM envelopes still differ from
+  the reference. See the [audio notes](docs/audio-plan.md).
+- **Rendering.** Some unit positions differ from the reference by a pixel
+  or two. The comparison above covers the original game screens, excluding
+  new controls and overlays.
 - **Not every mission has been played.** The campaign's structure is verified
   (all houses, mission progression, win and lose), but the later missions of
   each house have not been played through.
@@ -80,8 +96,8 @@ like save states are frontend-only and never alter emulation.
 
 ## Download
 
-Ready-to-run builds -- mouse control and the widened view included -- are
-published on every push to `master`:
+Windows and Linux packages include the game resources in the executable.
+You can start playing without extracting any assets.
 
 ### [db4a remaster (latest)](https://github.com/Vegasq/db4a/releases/tag/remaster-latest)
 
@@ -96,15 +112,9 @@ back. `play.sh --record` / `play.bat --record` writes your inputs to it, and a
 recording replays deterministically, so a bug caught in one can be reproduced
 rather than hunted for.
 
-That tag rolls. There is no version scheme yet, so the release is replaced on
-every push and always describes the current tip. Keep the file if you want to
-keep the build.
-
-Nothing in the build is forced on you. `mouse = 0`, `wide = 320` and
-`skipintro = 0` in `db4a.conf` each hand back the cartridge's own behaviour,
-and with all three set the picture is byte-identical to a faithful build. If
-you want one with no departures compiled in at all, build the `faithful-v1`
-tag from source.
+The release updates after successful packaging on `master`. Check the
+commit listed on the release page against `BUILD.txt` to identify a build.
+When upgrading, copy your `saves/` folder and `db4a.conf` to the new folder.
 
 ---
 
@@ -194,21 +204,158 @@ make play       # play
 | | |
 |---|---|
 | Arrow keys | D-pad |
-| **Q / W / E** | A / B / C  (Z/X/C, Space, Alt and Shift also work) |
+| Left click | Select a unit or building, or clear the selection on empty ground |
+| Left drag | Select friendly units inside the box |
+| Shift + left click / drag | Toggle one unit / add a box to the selection |
+| Double-click or Ctrl + click | Select all units of that type on screen. Hold Shift to add them |
+| F2 | Select all controllable combat units on the map |
+| Ctrl + 0–9 / Shift + 0–9 | Set a control group / add selected units to it |
+| 0–9 | Recall a group. Double-tap to center the camera |
+| Right click | Move the selection to ground or attack an enemy |
+| Right click an idle yard or factory | Repeat its last product when no units are selected |
+| Click a selection portrait | Keep one unit. Shift removes it, Ctrl keeps its type |
+| A then left click | Attack-move to ground or focus fire on an enemy |
+| Shift + right click | Queue a waypoint. Hold Shift to see the lead unit’s route |
+| S | Stop and clear queued orders |
+| Mouse wheel | Zoom the map or cycle a music or sound preview in Options |
+| Menu above the minimap | Open mission Options |
+| Right click in a panel | Go back or decline a confirmation |
+| **Q / W / E** | Controller A / B / C (Z/X/C, Space and Alt also work) |
 | Enter | Start (Tab also works) |
-| **F5 / F9** | save state / load state |
+| **F5 / F8** | Quicksave / quickload |
+| **F6 / F7** | Open Save Game / Load Game |
+| **F9** | open or dismiss display settings |
+| **F11** | toggle desktop fullscreen |
 | **P** | pause |
 | **`** or **F** | fast-forward while held |
-| Esc | quit |
+| Esc | Open Options from play or the title screen. Press again to go back. Cancels targeting or a drag first |
+
+Choose **Exit Game** in Options to close the game. Save first if you want
+to keep your progress. During the intro, pause or replay, Esc opens a
+short menu with **Back** and **Exit Game**.
+
+### Skirmish
+
+Click **Skirmish** on the title screen. Pick one of 27 maps, your house
+and a different enemy house. Use the arrows or mouse wheel to cycle choices.
+Click the terrain preview or press Space to **Browse** nine maps at a time.
+The wheel and Page Up / Page Down change pages. Click a map or use the
+arrow keys and Enter to select it. Colored squares mark the two construction
+yards. Click **Start Battle** or press Enter. Esc or right click goes back.
+
+Destroy the enemy base before you lose yours. You start with a construction
+yard, troops and 3,000 credits. The computer has a working base and 2,000
+credits. The six compact maps are 32×32 and the other 21 are 64×64.
+The last three maps use terrain absent from the campaign. On Split Crag
+the enemy trains infantry instead of building vehicles.
+Use **Menu → Restart Battle**
+to try again or **End Skirmish** to return to the title. Skirmishes can
+be saved and loaded like missions. Results do not advance the campaign.
+
+### Saved games
+
+Click **Load Game** on the title screen to resume a save. During a mission,
+click **Menu → Save Game → New Save**. Type a name up to 16 characters or
+keep the suggested name, then click **Save**. Select an existing entry
+and confirm **Overwrite** to replace it.
+
+**Menu → Load Game** asks before leaving the current mission. The list
+shows the newest saves first, with the house, mission or skirmish map
+and local save time.
+Use the wheel or left and right arrows to turn pages. Up and down move the
+selection, Enter confirms, and Esc or right click goes back.
+
+Named saves live in `saves/` by default and survive `make clean`. Set
+`saves` in `db4a.conf` to use a different folder. The load list also
+includes your F5 quicksave and compatible `.state` or `.db4a` files in
+that folder. Keep saves local as they contain game data.
+
+### Display settings
+
+Press **F9** to pause the game and open Display Settings. The screen fits
+the window like Options and stays the same size as you zoom the map.
+Use **↑ / ↓** to choose a row and **← / →** to change it, or click
+the arrows. **Enter** applies your choices immediately. **Esc** or
+**F9** discards pending changes.
+A game paused with **P** stays paused when you close Display Settings.
+
+- **Resolution** changes the window size. The list includes presets that
+  fit the current display and the current window size.
+- **Display mode** switches between windowed and desktop fullscreen.
+  Fullscreen uses the monitor's current resolution.
+- **Map zoom** shows magnification as a percentage. Use the arrows or
+  scroll with this row selected to adjust it.
+
+During live play, **scroll up to zoom in** and **down to zoom out**.
+Six wheel clicks double or halve magnification. The camera keeps the
+point under the cursor in place as far as the map edges allow. The window
+size stays the same. Press **F9** then **Enter** to save the current zoom
+for next time. Recording and replay use a fixed zoom.
+
+Zoom leaves the credits, portraits, status bars and radar at a fixed
+size along the right edge of the window. Optional health and cargo
+bars keep their size as they follow units. Selection brackets scale
+with the map.
+
+Menus and cutscenes keep their 320×224 composition. During live mouse play
+the battlefield follows the window aspect ratio. At maximum zoom-out on
+a 16:9 display, large maps show 1820×1024 map pixels. Compact maps show
+1024×576, so you can scroll north and south across the remaining terrain.
+Unexplored ground remains black.
+
+At wide zoom levels, repeated terrain tiles share drawing work. If drawing
+falls behind, the game can skip a picture while continuing to run the
+simulation and mix music. This keeps zoom from changing playback speed.
+See [zoom and playback timing](docs/widescreen.md#zoom-and-playback-timing)
+for diagnostics.
+
+Apply saves changes in `db4a.conf` or the file selected by `DB4A_CONF`.
+Environment overrides still take priority at startup. Passing a scale
+on the command line overrides the saved window size for that launch.
 
 ### Mouse control
 
-**On by default.** Left = A, right = B, middle = C.
+**On by default.** Drag with the left button in either direction.
+Green brackets mark selected units. The sidebar shows the lead unit.
+Right-click ground to move the group to nearby open tiles, or right-click
+an enemy to focus fire. Harvesters can still gather spice. The selection
+stays active for the next order. Saved games retain the selection, numbered
+groups and queued orders. A new mission starts with empty groups.
 
-The cursor goes exactly where you point, and the outer 24 pixels of the screen
-scroll the map. In the Construction Yard's build console, pointing at an icon
-selects it — with its name and price — and left click builds it. House
-selection and the mentat's yes/no take the pointer too.
+**Selection panel.** Select two or more units to see their portraits and
+health bars at the bottom of the screen. Hover over a portrait to identify
+the unit on the map. Click to select it alone, Shift-click to remove it,
+or Ctrl-click to keep only that type within the group. Use the arrows or
+wheel over the panel to browse groups larger than 12.
+
+**Repeat production.** With no units selected, right-click your idle
+construction yard, factory or barracks to build its current product again.
+You can also right-click the selected producer's sidebar picture or product
+preview. The usual production and credit checks apply. Starports keep
+their order screen.
+
+**Attack-move.** Press **A** for red targeting brackets. Left-click ground
+to advance, engage visible enemy units in weapon range and continue toward
+the destination. Right-click or press Esc to cancel targeting. Hold Shift
+when clicking to queue the attack-move. Each unit can queue up to 16 orders.
+An ordinary right click replaces the queue. Deselecting leaves orders running.
+
+Left-click empty ground to clear the selection. Left-click an enemy to
+inspect it or click a selected building
+again to open its controls. During building placement, left click places
+the building and right click cancels. Middle click still sends C on the map.
+The outer 24 pixels of the screen scroll the map.
+
+**Menus.** Click **Menu** above the minimap to open mission Options.
+**Display** opens the F9 settings. Click a setting to toggle it. Use the
+arrows or wheel on Music Test and Sound Test to change the preview, then
+click its name to play it. **Back** or right click returns to the previous
+screen. Right click cancels a confirmation or discards pending Display changes.
+
+Hover over a Construction Yard or Starport item to see its name, price and
+preview. Click the item to order it. Right click exits the panel. Empty slots
+and disabled commands do nothing when clicked. You can also click the title
+menu, house shields, Mentat answers and on-screen password keys directly.
 
 The cartridge cannot do this itself: it moves its cursor at three pixels a
 frame and starts scrolling a quarter of the way in from each edge, which suits
@@ -224,7 +371,7 @@ DB4A_MOUSE=0 make play        # or `mouse = 0` in db4a.conf
 | `DB4A_MOUSE_EDGE=24` | how deep the scroll band is |
 | `DB4A_SCROLL_MAX=6` | top scroll speed, px/frame (the cartridge's is 3) |
 | `DB4A_SYSCURSOR=1` | keep the system pointer visible over the window |
-| `DB4A_MENU_MOUSE=0` | leave the build console on d-pad control |
+| `DB4A_MENU_MOUSE=0` | disable direct menu clicks and keep mouse control of the map |
 
 Gamepads are supported. Any button can be remapped without rebuilding:
 
@@ -235,11 +382,13 @@ DB4A_GAIN=8 make play          # louder
 
 ### Widescreen
 
-**On by default, at 400x224.** Anything from 320 to 1024 in either direction
-works, so 640x480 and 800x600 do too.
+New mouse sessions start at **100% zoom (600×336)** in a 1200×672 window.
+Saved `wide` and `tall` values set the initial view. Live mouse play fits
+the width to the display at the saved zoom, including when loading an older
+square view. Fixed views support 320–1984 pixels wide and 224–1024 pixels high.
 
-In gameplay the picture shifts right so the HUD stays flush against the edge
-with its backdrop under it, and the new space opens on the left as more map.
+In gameplay extra map space opens to the left and below the original view.
+The SDL player draws the HUD separately, anchored to the window.
 Menus, the mentat and the cutscenes are 320-wide compositions with nothing to
 anchor a wider one, so they are centred with black bars — the widened strip is
 gated on the gameplay scene handlers rather than drawn everywhere.
@@ -252,14 +401,12 @@ scrolled. Map data has no such dependence. It cannot invent map, so ground you
 have never explored stays dark exactly as the cartridge would leave it.
 
 ```bash
-make play WIDE=320          # or `wide = 320` in db4a.conf
+DB4A_MOUSE=0 DB4A_TALL=224 make play WIDE=320   # original view, keyboard or gamepad
 ```
 
-That is a real off switch, not an approximation of one. The cartridge's own 320
-pixels come out byte-identical either way — `make check-res` proves the
-cartridge's picture EXACT inside nine view sizes up to 1024x1024, and
-`make check-mission` replays the recorded mission unchanged at any of them.
-`docs/widescreen.md` has the measurements.
+`make check-res` compares the original composition at nine view sizes.
+`make check-mission` checks the simulation against a recorded mission.
+See [widescreen notes](docs/widescreen.md) for the measurements.
 
 ### Recording and replaying
 
@@ -314,8 +461,7 @@ instruction cannot behave one way in one place and differently in another.
 calls, then iterates jump-table recovery to a fixpoint. Several passes recover
 entry points that nothing branches to — handlers whose address is a long
 immediate, script-interpreter tables reached through an address register,
-anchored tables of absolute pointers. Currently 41107 instructions across 11977
-generated blocks.
+anchored tables of absolute pointers. Run `make analyse` to regenerate the discovery report.
 
 **Some game logic is ours.** `src/cursor.c` reimplements the cartridge's
 cursor edge-scrolling in C, so its thresholds are variables rather than
@@ -338,10 +484,14 @@ make                  # unit tests: flags, addressing, semantics, PSG, YM2612, Z
 make check-cpu        # 19667 m68000 instruction vectors
 make check-z80        # zexdoc
 make check-operands   # every discovered instruction parses
+make check-settings   # display, zoom, slow rendering and audio pacing
+make check-battle     # selection panel, control groups and orders
+make check-skirmish   # all 27 maps and six house pairings per map
+make check-save-menu  # named saves, overwrites and campaign/skirmish loads
 make check-state      # save a state, resume from it, require an identical frame
 make check-houses     # all three houses load
 make check-native     # C overrides match the cartridge code they replace
-make check-menu       # pointing at a build-console cell selects it
+make check-menu       # menu clicks, previews, purchases and confirmations
 make check-menus      # pointing at a house shield or mentat answer selects it
 make analyse          # regenerate code discovery from the ROM
 
@@ -401,9 +551,9 @@ it: every tool, every test and every line of hand-written C here is original
 work, and the build falls back to requiring a user-supplied dump exactly as it
 did before.
 
-Everything else derived from the cartridge stays out of the repository, and
-`.gitignore` enforces it: framebuffers, RAM dumps, save states, audio captures
-and packaged builds are all regenerable from a `make` target.
+The source branch excludes local framebuffers, RAM dumps, save states,
+audio captures and packaged builds. The project website shows selected
+screenshots captured from the game.
 
 ### Licence
 

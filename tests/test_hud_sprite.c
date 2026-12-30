@@ -1,5 +1,8 @@
 /* Verify the pixels behind the HUD, independent of the CPU comparison. */
 #include "unit_fixture.h"
+#include "render.h"
+#include "vdp.h"
+#include <string.h>
 
 enum {
     PORTRAIT = 0xffc732, HEALTH = 0xffc736, ICON = 0xffc73c, PROGRESS = 0xffc740,
@@ -98,7 +101,40 @@ static void fractions(void) {
     assert(hidden(PROGRESS));
 }
 
+static void separate_hud(void) {
+    static struct hud_layer layer;
+    prepare();
+    vdp_t saved = VDP;
+    memset(&VDP, 0, sizeof VDP);
+    m68k_write32(0xffe002, 0x6d0c);
+    VDP.reg[1] = 0x40;
+    VDP.reg[5] = 0x60;
+    VDP.cram[1] = 0xe;
+    VDP.cram[2] = 0xe0;
+    /* Portrait and selection bracket at the same position. Both have
+     * high priority. The bracket should still be visible on the map. */
+    const uint8_t entries[] = {
+        0, 176, 14, 1, 0x87, 0x94, 1, 144,
+        0, 176,  7, 0, 0x87, 0xbc, 1, 144
+    };
+    memcpy(VDP.vram + 0xc000, entries, sizeof entries);
+    VDP.vram[0x794 * 32] = 0x11;
+    VDP.vram[0x7bc * 32] = 0x22;
+    render_hud = &layer;
+    render_frame();
+    assert(layer.visible && layer.rgba[48][272][0] && layer.rgba[48][272][3]);
+    assert(!layer.rgba[48][274][3]);
+    assert(!FB[48][272][0] && FB[48][272][1]);
+    m68k_write32(0xffe002, 0); /* same sprites in a non-gameplay composition */
+    render_frame();
+    assert(!layer.visible && !layer.rgba[48][272][3]);
+    assert(FB[48][272][0] && !FB[48][272][1]);
+    render_hud = NULL;
+    VDP = saved;
+}
+
 void hud_sprite_tests(void) {
     picture();
     fractions();
+    separate_hud();
 }

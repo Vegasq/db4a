@@ -173,7 +173,10 @@ static uint32_t check_factory(void) {
     case 0xe1c4: return dependency(5, 0xe1cc, DONE);
     case 0xe1cc: return linked(UNIT_TABLE, 0xe216);
     case 0xe1e4: case 0xe216:
-        byte(0, m68k_read8(CPU.a[3] + OBJECT_TYPE));
+        /* An idle heavy factory can reach $E216 with a null link.
+         * The original read at $000002 returns $FF from the reset SSP.
+         * There is no unit type to cancel, nor a vector in linked data. */
+        byte(0, CPU.a[3] ? m68k_read8(CPU.a[3] + OBJECT_TYPE) : 0xff);
         cmp8(CPU.d[0], 8);
         return resume(34, pc + (CPU.z ? 24 : 10));
     case 0xe1ee: case 0xe1f4: case 0xe220: case 0xe226:

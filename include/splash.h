@@ -8,9 +8,8 @@
  * the game's own title screen. It also carries the repository address, so a
  * copy that has travelled away from here can be traced back.
  *
- * Drawn into the emulator's framebuffer with a font written for this file --
- * the project has no text rendering otherwise, and a splash screen is not a
- * good reason to take on a font dependency.
+ * Drawn into the emulator's framebuffer with the same pixel font as the
+ * settings panel.
  *
  * `splash = 0` in db4a.conf skips the wait.
  */

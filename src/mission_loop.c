@@ -1,6 +1,7 @@
 /* $124D8. Units run every frame. When the update is not interrupted,
  * D3 rotates through team, building, house, building. A transition
  * takes a separate path that rejoins at the mission check. */
+#include "skirmish.h"
 #include "unit_internal.h"
 
 enum {
@@ -59,6 +60,10 @@ static uint32_t enter_frame(void) {
         cmp16(m68k_read16(REQUEST), 2);
         return resume(54, CPU.z ? 0x12582 : 0x125b4);
     case 0x12582:
+        if (skirmish.active) {
+            m68k_write16(REQUEST, 0);
+            return resume(24, 0x126be);
+        }
         m68k_write16(PLAYER_HOUSE, 5);
         flags_logic16(5);
         return call(48, 0x26b86, 0x12590);

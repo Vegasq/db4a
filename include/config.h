@@ -34,4 +34,9 @@ const char *cfg(const char *env_name);      /* env first, then the file, else NU
  */
 int         cfg_bool(const char *env_name, int dflt);
 
+/* Save only the supplied file keys (without DB4A_), keeping other lines
+ * and comments. End the list with a NULL key. Returns 0 on success. */
+struct cfg_change { const char *key, *value; };
+int cfg_save(const struct cfg_change changes[]);
+
 #endif

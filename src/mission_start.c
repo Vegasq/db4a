@@ -1,6 +1,7 @@
 /* $16BA4 installs the script descriptors and the four work RAM pools
  * before entering the campaign. Each pool initializer also doubles
  * as a reset when passed a null pointer. */
+#include "skirmish.h"
 #include "unit_internal.h"
 
 enum {
@@ -184,6 +185,11 @@ static uint32_t initialize(void) {
         flags_logic16(CPU.d[3]);
         return resume(14, CPU.z ? 0x16cda : 0x16d20);
     case 0x16cda:
+        if (skirmish.active) {
+            m68k_write16(PLAYER_HOUSE, skirmish.player);
+            m68k_write16(STAGE, 6); /* same technology tier on every map */
+            return resume(34, 0x16cf8);
+        }
         cmp16(m68k_read16(PLAYER_HOUSE), -1);
         return resume(34, CPU.z ? 0x16ce4 : 0x16cf8);
     case 0x16ce4:

@@ -1,6 +1,7 @@
 /* $8462 uses the directional nibble as a bytecode index into a row
  * of BRA instructions. Vertical movement wins on diagonals. */
 #include "unit_internal.h"
+#include "buildmenu.h"
 
 enum { LOCATION = 0xffbf8a, GRID = 0xffbf8e, CURSOR = 0xffbf80,
        CHOICE = 0xffbfa1, PULSE = 0xffbfa8, PREVIEW = 0xffbfba,
@@ -98,6 +99,8 @@ static uint32_t motion(void) {
         point(CPU.a[1] + sx16(CPU.d[2]), 2);
         return resume(82, pc + 22);
     case 0x8526: case 0x921a:
+        /* Pointer navigation has no directional interpolation. */
+        if (CPU.d[4] == 8) return resume(38, offset + 0x8568);
         point(CPU.a[2], 0);
         return resume(38, pc + 8 + sx16(CPU.d[4]));
     case 0x852e: case 0x9222: return resume(10, offset + 0x854c);
@@ -248,6 +251,7 @@ static uint32_t modal(void) {
         slot_long(CPU.a[2]);
         return call(40, 0x43ce, 0x28850);
     case 0x28850:
+        menus_open(MENU_BUILD);
         slot_word(240);
         return call(40, 0x439a, 0x2885a);
     case 0x2885a: case 0x288f4:
@@ -265,10 +269,13 @@ static uint32_t modal(void) {
         restore_regs(3, 5, 2, 3);
         return return_to_caller(112);
     case 0x28872: return call(28, 0x4d46, 0x28878);
-    case 0x28878:
+    case 0x28878: {
+        uint32_t next = buildmenu_input(MENU_BUILD);
+        if (next) return next;
         word(0, m68k_read8(EVENT));
         cmp16(CPU.d[0], 'A');
         return resume(42, CPU.z ? 0x28894 : 0x28886);
+    }
     case 0x28886: case 0x2888c:
         cmp16(CPU.d[0], pc == 0x28886 ? 'B' : 'C');
         return resume(22, CPU.z ? 0x288fe : pc + 6);
@@ -333,6 +340,7 @@ static uint32_t modal(void) {
         flags_logic8(m68k_read8(EVENT));
         return resume(26, CPU.z ? 0x28872 : 0x28958);
     case 0x28958:
+        menus_close();
         slot_word(38);
         return call(40, 0xa7d8, 0x28962);
     case 0x28976:

@@ -1,4 +1,29 @@
-# Widescreen — design and plan
+# Widescreen
+
+Live SDL mouse play fits the battlefield to the output aspect ratio.
+The camera limits on the background plane retain the original playable
+span. Compact maps have 32 playable cells per axis, large maps have 62.
+At 32 pixels per cell, this permits widths of 1024 and 1984 respectively.
+The maximum height is 1024. At 16:9 the resulting widest views are
+1024×576 and 1820×1024. The HUD uses its own scale. Recording and replay
+keep their fixed view. Run `make check-settings` for the display and
+pointer tests.
+
+## Zoom and playback timing
+
+The SDL player advances the game and mixes sound at the PAL frame rate.
+At wide zoom levels the renderer caches repeated pairs of terrain tile
+rows for one frame, including the sprite priority and fog masks. A new
+frame can change the palette or tile graphics, so it starts with an empty
+cache.
+
+When drawing takes longer than a game tick, SDL can skip a picture while
+the map, simulation and sound continue. The audio queue covers recent
+display times. `DB4A_LOG_AUDIO=1` reports skipped pictures and how often
+the queue appeared empty at refill. `make check-settings` exercises slow
+display timing and large map views.
+
+## Original investigation
 
 A phase-2 enhancement (M8), behind a flag, off by default. The goal is a wider
 field of view — 400×224 or similar — rather than a stretched or pillarboxed

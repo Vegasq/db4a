@@ -57,10 +57,6 @@ uint16_t mapview_entry(int plane_b, int col, int row);
 
 /* Compare what mapview computes against what the cartridge actually wrote,
  * over the whole visible screen. DB4A_MAPCHECK=1. */
-/* The colour index for one WORLD pixel, straight from the map: 0 if the tile
- * is transparent there. *prio receives the entry's priority bit. */
-unsigned mapview_pixel(int plane_b, int px, int py, int *prio);
-
 void mapview_check(void);
 void mapview_report(void);
 

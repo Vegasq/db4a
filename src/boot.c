@@ -1,5 +1,6 @@
 /* Reset vector, header verification and the cartridge's initial display.
  * Keep every hardware access on its own side of the original cycle boundary. */
+#include "skirmish.h"
 #include "unit_internal.h"
 #ifdef DB4A_LINKED
 #include "game_data.h"
@@ -285,7 +286,14 @@ static uint32_t startup(void) {
         slot_long(0);
         push_word(0);
         return call(52, 0x124d8, 0x4204);
-    case 0x4204: return resume(16, 0x200);
+    case 0x4204:
+        if (skirmish.active) {
+            CPU.a[7] += 2; /* release the argument pushed at $41FA */
+            m68k_write32(0xffe3b6, 0);
+            m68k_write32(0xffe3ba, 0);
+            return call(16, 0xfa2, 0x41dc);
+        }
+        return resume(16, 0x200);
     default: abort();
     }
 }

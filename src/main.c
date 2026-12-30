@@ -6,7 +6,6 @@
 #include "ym2612.h"
 #include "savestate.h"
 #include "mouse.h"
-#include "buildmenu.h"
 #include "menus.h"
 #include "skipintro.h"
 #include "render.h"
@@ -295,7 +294,7 @@ int main(int argc, char **argv) {
            session the player actually had. */
         if (replaying && inputlog_replay_has_mouse()) {
             static int armed = 0;
-            if (!armed) { mouse_enable(1); menu_enable(1); menus_enable(1); armed = 1; }
+            if (!armed) { mouse_enable(1); menus_enable(1); armed = 1; }
             /* A recorded session that used BOTH pointer and keys must not
                have the pointer win after the player let go of it.
                .
@@ -315,9 +314,7 @@ int main(int argc, char **argv) {
             int dir_held = pad_dir_held();
             int mx, my;
             if (!dir_held && inputlog_replay_mouse(frames, &mx, &my)) {
-                int on_console = buildmenu_steer(mx, my);
-                int on_menu    = menus_steer(mx, my);
-                if (!on_console && !on_menu) mouse_steer(mx, my);
+                if (!menus_steer(mx, my)) mouse_steer(mx, my);
             }
         }
         /* Hold length matters: a menu that advances on each press can consume
@@ -357,45 +354,19 @@ int main(int argc, char **argv) {
         { static int mt = -1; static int tx, ty;
           if (mt < 0) { const char *e = getenv("DB4A_MOUSE_TARGET");
                         mt = (e && sscanf(e, "%d,%d", &tx, &ty) == 2) ? 1 : 0;
-                        if (mt) { mouse_enable(1); menu_enable(1); menus_enable(1); } }
+                        if (mt) { mouse_enable(1); menus_enable(1); } }
           if (mt) {
-              /* Steering runs unconditionally here.
-               *
-               * The SDL frontend gates it on the KEYBOARD state, which is the
-               * correct signal: it distinguishes the player asking for a
-               * direction from steering's own output. Gating on the pad
-               * instead -- as this harness first did -- self-locks, because
-               * steering presses a direction, then sees a direction held and
-               * declines to run, so it never releases it and the pad sticks
-               * for the rest of the session. */
               {
-                  /* DB4A_MOUSE_TARGET is given in LOGICAL coordinates, the
-                     same space SDL hands the frontend, and converted here the
-                     same way. Taking it as game coordinates instead would make
-                     this harness the one place that skips the conversion --
-                     and a widescreen offset bug would then be invisible to
-                     every test while being obvious in play, which is exactly
-                     what happened. At 320 the offset is 0 and nothing moves. */
                   int px = tx - render_world_offset(), py = ty;
-                  int on_console = 0, on_menu = 0;
-                  if (!script_dir) {
-                      on_console = buildmenu_steer(px, py);
-                      on_menu    = menus_steer(px, py);
-                      if (!on_console && !on_menu) mouse_steer(px, py);
-                  }
-
-                  /* On a screen nothing claims, steering must leave the pad
-                     completely alone or that screen becomes unusable. It may
-                     hold a direction during gameplay, and on the screens the
-                     console and menu steering own -- driving the d-pad there
-                     is the whole point of them. */
+                  if (!script_dir && !menus_steer(px, py)) mouse_steer(px, py);
+                  /* The menu pointer must never press directions. */
                   extern int pad_dir_held(void);
                   uint32_t sc = ((uint32_t)hal_ram_ptr(0)[0xE002] << 24)
                               | ((uint32_t)hal_ram_ptr(0)[0xE003] << 16)
                               | ((uint32_t)hal_ram_ptr(0)[0xE004] << 8)
                               |  hal_ram_ptr(0)[0xE005];
                   int gameplay = (sc == 0x006D0Cu || sc == 0x00608Eu || sc == 0x00B540u);
-                  if (!script_dir && !gameplay && !on_console && !on_menu && pad_dir_held()) {
+                  if (!script_dir && !gameplay && pad_dir_held()) {
                       printf("  FAIL frame %u: steering held the d-pad in scene %06X\n",
                              frames, sc);
                   }

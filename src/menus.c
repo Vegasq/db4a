@@ -1,184 +1,197 @@
-/* Mouse control on the pre-mission screens.
- *
- * Two screens, found by surveying everything between boot and gameplay
- * (docs/menus.md). Both work the same way and neither stores an index: the
- * game keeps the highlight's *position* and reads the choice off it.
- *
- * ---------------------------------------------------------------------------
- * House selection
- * ---------------------------------------------------------------------------
- *   $FFBEF8  highlight X: 32 Atreides, 120 Ordos, 208 Harkonnen
- *   $FFBF02  pixels left to slide; a direction is ignored unless this is 0
- *   $4808    the per-frame handler, sliding 4 px and clicking on arrival
- *
- * The shields and labels occupy x 32..111, 120..199 and 208..287 over
- * y 33..151, so the highlight X values are exactly their left edges.
- *
- * The confirmation at $4986 reads the house straight back out of $FFBEF8,
- * comparing against 32, 120 and 208 -- so the position *is* the choice, and
- * arriving late is the same as arriving early.
- *
- * ---------------------------------------------------------------------------
- * The mentat's YES/NO
- * ---------------------------------------------------------------------------
- *   $FFA62C  selector sprite Y: $128 = YES, $140 = NO (sprite Y is +128)
- *   $25CAE   the loop head, reached once per frame while the screen is up
- *
- *   YES  x 195..270, y 170..181        NO  x 193..271, y 192..205
- *
- * This screen is not a dispatched handler at all: $25C82 runs a loop that
- * waits for vblank itself ($FD4), reads the pad, and slides the selector 2 px
- * a frame for 12 frames with more vblank waits inside. So the probe goes on
- * the loop head rather than on the code that moves the sprites -- $25CF4 only
- * executes while the selector is actually travelling, which is exactly when a
- * detector must NOT be silent. Mid-slide the sprite Y is between the two
- * values, and steering waits rather than guessing.
- *
- * The buttons appear only after the question has been on screen for a while.
- * Sampling the question at 25-frame intervals shows no buttons at all, which
- * is how the first pass through this concluded -- wrongly -- that the whole
- * mentat sequence had nothing to select.
- *
- * ---------------------------------------------------------------------------
- * Detection
- * ---------------------------------------------------------------------------
- * Neither screen can be identified from the scene pointer. House selection
- * shares $00004500 with the loading transitions between gameplay segments and
- * appears twice before the first mission alone. Both are therefore detected by
- * their handler running -- see include/probe.h.
- *
- * Like the build console, this presses buttons rather than writing the
- * position: the handlers animate the highlight and play the click, and there
- * are at most two steps to make.
- */
+/* Direct pointer targets for each native input loop. No synthetic pad
+ * presses. Never infer the current screen from a previous screen's RAM. */
 #include "menus.h"
 #include "buildmenu.h"
-#include "probe.h"
-#include "input.h"
-#include "hal.h"
+#include "config.h"
+#include "m68k.h"
+#include "native.h"
 #include <stdlib.h>
 #include <stdio.h>
 
-#define HOUSE_HANDLER  0x4808u
-#define MENTAT_HANDLER 0x25CAEu
+enum { X = 0xffdbf0, Y = X + 2, DY = X + 8, DX = X + 10, ROW = X + 12,
+       ANSWER = 0xffa62c, HOUSE = 0xffbef8, SLIDE = 0xffbf02, TITLE = 0xffd70e,
+       QUEUE = 16 };
+static int enabled, ready;
+static enum menu_screen active;
+static int px = -1, py = -1, moved;
+static struct menu_target pending[QUEUE];
+static unsigned first, count;
 
-#define HOUSE_X      0xBEF8      /* word */
-#define HOUSE_SLIDE  0xBF02      /* word */
-#define ANSWER_Y     0xA62C      /* word */
+enum menu_screen menus_screen(void) { return active; }
+int menus_enabled(void) { return enabled; }
+int menus_ready(void) { return ready; }
 
-/* Sprite Y, which on the Mega Drive carries a +128 offset: $128 is screen
- * y 168 and $140 is y 192, matching the two plates measured on screen. */
-#define ANSWER_YES_Y 0x128
-#define ANSWER_NO_Y  0x140
+void menus_cancel(void) { first = count = 0; }
 
-static const int house_x[3] = { 32, 120, 208 };
+/* Claim the menu as its controls appear, before fade-in finishes. Also
+ * called at the input poll so a fresh process can load a menu save. */
+void menus_open(enum menu_screen screen) {
+    if (active == screen || (!enabled && screen != MENU_NONE)) return;
+    active = screen;
+    ready = 0;
+    menus_cancel();
+    moved = 1;
+    if (getenv("DB4A_LOG_MENUS") || getenv("DB4A_LOG_CONSOLE")) {
+        static const char *names[] = {"none", "title", "house", "mentat", "options",
+            "mission options", "confirm", "password", "build console", "starport"};
+        fprintf(stderr, "[menus] %s\n", names[screen]);
+    }
+}
 
-static int enabled;
-static int house_up, mentat_up;
-static int releasing;
+void menus_close(void) { menus_open(MENU_NONE); }
 
 void menus_enable(int on) {
-    enabled = menu_mouse_wanted() && on;
-    probe_watch(PROBE_HOUSE_SELECT, enabled ? HOUSE_HANDLER  : 0);
-    probe_watch(PROBE_MENTAT_ASK,   enabled ? MENTAT_HANDLER : 0);
+    enabled = on && cfg_bool("DB4A_MENU_MOUSE", 1) && native_active() && !native_checking();
+    menus_close();
 }
 
-static const uint8_t *ram_or_null(void) {
-    size_t len = 0;
-    const uint8_t *ram = hal_ram_ptr(&len);
-    return (ram && len >= 0x10000) ? ram : NULL;
+int menus_steer(int x, int y) {
+    if (x != px || y != py) moved = 1;
+    px = x;
+    py = y;
+    return active != MENU_NONE;
 }
 
-static int rw(const uint8_t *ram, unsigned a) { return (ram[a] << 8) | ram[a + 1]; }
-
-static void release(void) {
-    pad_set(PAD_LEFT, 0);  pad_set(PAD_RIGHT, 0);
-    pad_set(PAD_UP,   0);  pad_set(PAD_DOWN,  0);
+static int contains(struct menu_target t, int x, int y) {
+    return x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h;
 }
 
-/* Which shield the highlight is on, by position. Mid-slide it is on none. */
-int menus_house_selected(void) {
-    const uint8_t *ram = ram_or_null();
-    if (!ram || !house_up) return -1;
-    int x = rw(ram, HOUSE_X);
-    for (int i = 0; i < 3; i++) if (x == house_x[i]) return i;
-    return -1;
+int menus_hit(int x, int y, struct menu_target *t) {
+    if ((unsigned)x >= 320 || (unsigned)y >= 224) return 0;
+    int i;
+    switch (active) {
+    case MENU_BUILD: case MENU_PORT:
+        return buildmenu_hit(active, x, y, t);
+    case MENU_TITLE:
+        if (y >= 184) {
+            int match = y >= 192;
+            *t = (struct menu_target){120, match ? 192 : 184, 88, 8, -1,
+                                      match ? MENU_SKIRMISH : MENU_LOAD};
+            break;
+        }
+        i = (y - 160) / 8;
+        if (i < 0 || i > 2) return 0;
+        *t = (struct menu_target){120, 160 + i*8, 88, 8, i, 'A'};
+        break;
+    case MENU_HOUSE:
+        i = (x - 32) / 88;
+        if (i < 0 || i > 2) return 0;
+        *t = (struct menu_target){32 + i*88, 64, 80, 88, i, 64};
+        break;
+    case MENU_MENTAT:
+        i = y >= 192;
+        *t = (struct menu_target){192, 168 + i*24, 80, 16, i, 64};
+        break;
+    case MENU_CONFIRM:
+        i = x >= 160;
+        *t = (struct menu_target){108 + i*68, 130, 36, 18, i, 'A'};
+        break;
+    case MENU_OPTIONS: case MENU_MISSION: case MENU_PASSWORD:
+        if (y >= 188) {
+            if (active == MENU_PASSWORD)
+                *t = (struct menu_target){68, 188, 176, 16, -1, 'S'};
+            else if (x < 182)
+                *t = (struct menu_target){36, 188, 144, 16, -1, 'S'};
+            else
+                *t = (struct menu_target){184, 188, 100, 16, -2, MENU_DISPLAY};
+            break;
+        }
+        if (active == MENU_PASSWORD) {
+            if (x < 84 || x >= 244 || y < 52 || y >= 100) return 0;
+            int col = (x - 84)/16, row = (y - 52)/16;
+            int end = row == 2 && col >= 8;
+            if (end) col = 8;
+            *t = (struct menu_target){84 + 16*col, 52 + 16*row, end ? 32 : 16,
+                                       16, row*10 + col, 'A'};
+            break;
+        }
+        if (x >= 184 && y >= 132 && y < 180 && (active == MENU_MISSION || y >= 164)) {
+            static const int actions[] = {MENU_SAVE, MENU_LOAD, MENU_EXIT};
+            int row = (y - 132) / 16;
+            *t = (struct menu_target){184, 132 + row * 16, 112, 16, -1, actions[row]};
+            break;
+        }
+        /* The gap above Enter Password spans one full row. */
+        i = (y - 36) / 16;
+        if (i < 0 || i == 5 || i > (active == MENU_MISSION ? 8 : 6)) return 0;
+        int preview = i == 3 || i == 4;
+        *t = (struct menu_target){12, 36 + i*16, preview ? 284 : 208, 16, i - (i > 5), 'A'};
+        if (preview && x >= 152 && x < 168) { t->x = 152; t->w = 16; t->key = 'L'; }
+        if (preview && x >= 296) { t->x = 296; t->w = 16; t->key = 'R'; }
+        break;
+    default: return 0;
+    }
+    return contains(*t, x, y);
 }
 
-int menus_answer_selected(void) {
-    const uint8_t *ram = ram_or_null();
-    if (!ram || !mentat_up) return -1;
-    int y = rw(ram, ANSWER_Y);
-    if (y == ANSWER_YES_Y) return 0;
-    if (y == ANSWER_NO_Y)  return 1;
-    return -1;
-}
-
-/* x 32..111 / 120..199 / 208..287 over y 33..151, else -1. */
-static int house_at(int px, int py) {
-    if (py < 33 || py > 151) return -1;
-    for (int i = 0; i < 3; i++)
-        if (px >= house_x[i] && px < house_x[i] + 80) return i;
-    return -1;
-}
-
-static int answer_at(int px, int py) {
-    if (px >= 193 && px <= 271 && py >= 170 && py <= 181) return 0;   /* YES */
-    if (px >= 193 && px <= 271 && py >= 192 && py <= 205) return 1;   /* NO  */
-    return -1;
-}
-
-int menus_steer(int px, int py) {
-    /* Consume both probes every frame, whatever else happens: a slot read late
-       reports a stale screen. */
-    int h = probe_take(PROBE_HOUSE_SELECT);
-    int m = probe_take(PROBE_MENTAT_ASK);
-    int was_house = house_up, was_mentat = mentat_up;
-    house_up = h; mentat_up = m;
-
-    /* DB4A_LOG_MENUS=1 reports which screen the probes think is up. Worth
-       keeping: the first mentat probe was put on the block that moves the
-       selector's sprites, which only runs while the selector is travelling,
-       so it read "no screen" precisely when the screen was idle and waiting
-       for input. This is what showed that. */
-    if (getenv("DB4A_LOG_MENUS")) {
-        static int last = -1;
-        int now = h ? 1 : (m ? 2 : 0);
-        if (now != last) {
-            fprintf(stderr, "[menus] screen: %s\n",
-                    now == 1 ? "house selection" : now == 2 ? "mentat yes/no" : "none");
-            last = now;
+void menus_queue(int action, int x, int y) {
+    struct menu_target t;
+    if (!active || count == QUEUE) return;
+    if (action == MENU_BACK) {
+        switch (active) {
+        case MENU_BUILD: case MENU_PORT: x = 48; y = 60; break;
+        case MENU_OPTIONS: case MENU_MISSION: case MENU_PASSWORD: x = 160; y = 196; break;
+        case MENU_CONFIRM: x = 192; y = 138; break;
+        default: return;
         }
     }
-    if (!enabled || (!was_house && !was_mentat)) { releasing = 0; return 0; }
+    if (!menus_hit(x, y, &t) || !t.key || t.key >= MENU_DISPLAY) return;
+    if (action == MENU_PREV || action == MENU_NEXT) {
+        if ((active != MENU_OPTIONS && active != MENU_MISSION) ||
+            (t.index != 3 && t.index != 4)) return;
+        t.key = action == MENU_PREV ? 'L' : 'R';
+    } else if (action != MENU_CLICK && action != MENU_BACK) return;
+    pending[(first + count++) % QUEUE] = t;
+}
 
-    const uint8_t *ram = ram_or_null();
-    if (!ram) { release(); return 1; }
-
-    /* Both handlers are edge-triggered, so a press frame needs a release
-       frame after it or the direction is only acted on once anyway. */
-    if (releasing) { release(); releasing = 0; return 1; }
-
-    if (was_house) {
-        /* A direction sent mid-slide is discarded by the handler, so wait for
-           the animation rather than throwing presses away. */
-        if (rw(ram, HOUSE_SLIDE) != 0) { release(); return 1; }
-        int target = house_at(px, py);
-        int x = rw(ram, HOUSE_X);
-        int cur = -1;
-        for (int i = 0; i < 3; i++) if (x == house_x[i]) cur = i;
-        if (target < 0 || cur < 0 || target == cur) { release(); return 1; }
-        pad_set(target > cur ? PAD_RIGHT : PAD_LEFT, 1);
-        releasing = 1;
+int menus_take(enum menu_screen screen, int key, struct menu_target *t) {
+    if (!enabled) return 0;
+    menus_open(screen);
+    ready = 1;
+    if (count) {
+        *t = pending[first];
+        first = (first + 1) % QUEUE;
+        count--;
+        moved = !contains(*t, px, py);
         return 1;
     }
-
-    /* Mentat YES/NO. */
-    int target = answer_at(px, py);
-    int y = rw(ram, ANSWER_Y);
-    int cur = (y == ANSWER_YES_Y) ? 0 : (y == ANSWER_NO_Y ? 1 : -1);
-    if (target < 0 || cur < 0 || target == cur) { release(); return 1; }
-    pad_set(target > cur ? PAD_DOWN : PAD_UP, 1);
-    releasing = 1;
+    /* An idle pointer should never pull the highlight back after a key. */
+    if (!moved) return 0;
+    moved = 0;
+    if (key || !menus_hit(px, py, t)) return 0;
+    t->key = 0;
     return 1;
+}
+
+unsigned menus_input(enum menu_screen screen, unsigned key) {
+    struct menu_target t;
+    if (!menus_take(screen, key, &t)) return key;
+    if (t.index < 0) return t.key;
+    switch (screen) {
+    case MENU_TITLE:
+        m68k_write16(TITLE, t.y);
+        break;
+    case MENU_HOUSE:
+        m68k_write16(SLIDE, 0);
+        m68k_write16(HOUSE, t.x);
+        break;
+    case MENU_MENTAT:
+        for (int i = 0; i < 3; i++) m68k_write16(ANSWER + 8*i, 128 + t.y);
+        break;
+    case MENU_MISSION: case MENU_OPTIONS:
+        m68k_write16(DY, 0);
+        m68k_write16(ROW, t.index);
+        m68k_write16(Y, t.y);
+        break;
+    case MENU_CONFIRM:
+        m68k_write16(DX, 0);
+        m68k_write16(X, 112 + 68*t.index);
+        break;
+    case MENU_PASSWORD:
+        m68k_write16(X, t.x);
+        m68k_write16(Y, t.y);
+        break;
+    default: break;
+    }
+    return t.key;
 }

@@ -1,6 +1,7 @@
 /* Post-mission score, rank, time and three pairs of bar graphs.
  * A6 refers directly to the caller's argument list at $271DE. */
 #include "unit_internal.h"
+#include "skirmish.h"
 
 enum { DATA = 0xc00000, CONTROL = 0xc00004, BUFFER = 0xff0000,
        SOUND_TICK = 0xffdc48, RATE = 0xffe010, INPUT = 0xffe41e };
@@ -499,11 +500,14 @@ static uint32_t screen(void) {
         push_word(m68k_read16(RATE));
         push_word(m68k_read16(INPUT));
         m68k_write8(INPUT, 0);
-        CPU.a[6] = CPU.a[0];
+        /* The campaign never returns through the mission frame here.
+         * A standalone battle needs the original A6 to unwind to title. */
+        if (!skirmish.active) CPU.a[6] = CPU.a[0];
         set_sr(0x2700);
         m68k_write32(0xffffe002, 0);
         set_sr(0x2000);
         save_regs(0, 7, 0, 6);
+        if (skirmish.active) CPU.a[6] = CPU.a[0];
         return call(0, 0x4372, 0x27206);
     case 0x27206:
         m68k_write16(RATE, 3);
@@ -547,6 +551,7 @@ static uint32_t screen(void) {
         move_word(0, CPU.d[0] & 240);
         return resume(22, CPU.z ? pc - 8 : pc + 6);
     case 0x272d4:
+        if (skirmish.active) return resume(22, 0x272fc);
         flags_logic16(m68k_read16(args + 24));
         return resume(22, CPU.z ? 0x272fc : 0x272da);
     case 0x272da:

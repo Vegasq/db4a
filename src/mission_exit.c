@@ -2,6 +2,7 @@
  * The selected house determines the moving emblem. The track word
  * can be inherited from the caller on a loss outside stage seven. */
 #include "unit_internal.h"
+#include "battle.h"
 
 enum { OPPONENT = 0xffc27c, STAGE = 0xffc050, HIGHLIGHT = 0xffbf7c };
 
@@ -137,6 +138,7 @@ static uint32_t run_out(void) {
     uint32_t pc = m68k_cur_block;
     switch (pc) {
     case 0x26980:
+        battle_reset();
         save_regs(3, 6, 2, 3);
         CPU.a[7] -= 8;
         word(4, m68k_read16(CPU.a[7] + 38));

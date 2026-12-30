@@ -71,7 +71,6 @@
 
 #define RAM_BASE        0xFF0000u
 #define SCREEN_W        320
-#define SCREEN_H        224
 
 /* The ROM's margin, kept as the value we are deliberately departing from. */
 #define ROM_CLAMP_MARGIN 24
@@ -178,7 +177,7 @@ void mouse_own_clamp_box(void) {
     write_word(BOUND_MIN_X, c - ext);
     write_word(BOUND_MIN_Y, c);
     write_word(BOUND_MAX_X, SCREEN_W - c);
-    write_word(BOUND_MAX_Y, SCREEN_H - c);
+    write_word(BOUND_MAX_Y, fb_height - c);
 }
 
 int mouse_steer(int target_x, int target_y) {
@@ -219,7 +218,7 @@ int mouse_steer(int target_x, int target_y) {
     if (read_word(CURSOR_X_ADDR) < -ext) { release_dpad(); return 0; }
 
     int c    = mouse_clamp_margin();
-    int minx = c - ext, miny = c, maxx = SCREEN_W - c, maxy = SCREEN_H - c;
+    int minx = c - ext, miny = c, maxx = SCREEN_W - c, maxy = fb_height - c;
 
     /* Take ownership of the clamp box. The ROM writes it once per mission from
        $4DA8, so setting it every frame is enough to keep it ours. Done here as
@@ -228,7 +227,7 @@ int mouse_steer(int target_x, int target_y) {
     mouse_own_clamp_box();
 
     int px = clampi(target_x, -ext, SCREEN_W - 1);
-    int py = clampi(target_y, 0, SCREEN_H - 1);
+    int py = clampi(target_y, 0, fb_height - 1);
 
     /* Last input wins: if the pointer has not moved, leave the cursor alone so
        the keyboard and pad can move it without the mouse snatching it back.
@@ -239,12 +238,16 @@ int mouse_steer(int target_x, int target_y) {
     /* The left band is measured from the TRUE screen edge, not from the
        cartridge's. Leaving it at `px < b` would keep scrolling starting a
        whole strip-width further in than the other three sides. */
-    int in_band = px < b - ext || px >= SCREEN_W - b || py < b || py >= SCREEN_H - b;
+    int in_band = px < b - ext || px >= SCREEN_W - b || py < b || py >= fb_height - b;
     /* Anywhere west of the cartridge's own screen the cursor must also be
        held, or the scroll routine drags it back out of the strip on the very
        next frame and the pointer can never reach the map drawn there. */
-    if (px < 0) in_band = 1;
-    int moved   = !have_last || px != last_px || py != last_py;
+    if (px < 0 || py >= 224) in_band = 1;
+    static int last_w, last_h;
+    int moved = !have_last || px != last_px || py != last_py ||
+                fb_width != last_w || fb_height != last_h;
+    last_w = fb_width;
+    last_h = fb_height;
     last_px = px; last_py = py; have_last = 1;
 
     if (moved || in_band) {

@@ -191,7 +191,7 @@ UNIT_OBJS := build/unit.o build/unit_random.o build/unit_select.o build/unit_can
              build/map_legacy.o build/choice_panel.o build/action_names.o
 COMMON_OBJS := build/blocks.o build/hal_stub.o build/native_bus.o build/hal_vdp.o build/hal_input.o \
                build/cursor.o build/script.o build/config.o build/splash.o build/psg.o build/ym2612.o \
-               build/savestate.o build/mouse.o build/buildmenu.o build/menus.o build/probe.o \
+               build/savestate.o build/battle.o build/skirmish.o build/mouse.o build/buildmenu.o build/menus.o build/probe.o \
                build/skipintro.o build/hal_z80.o build/z80.o build/z80_clock.o build/sound_driver.o \
                build/render.o build/widescreen.o build/mapview.o \
                build/objects.o build/dispatch.o build/system.o build/invariant.o build/inputlog.o \
@@ -226,7 +226,7 @@ build/port_driver.o: src/sound_driver.c src/sound_driver.h $(wildcard src/driver
 	@mkdir -p build
 	$(CC) $(CFLAGS) -DDB4A_DRIVER_ONLY -c $< -o $@
 
-build/port_dispatch.o: src/dispatch.c include/m68k.h include/native.h
+build/port_dispatch.o: src/dispatch.c include/m68k.h include/native.h include/probe.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -DDB4A_NATIVE_ONLY -c $< -o $@
 
@@ -234,8 +234,16 @@ build/port_dispatch.o: src/dispatch.c include/m68k.h include/native.h
 # Regenerate on every request so deleting an override also takes effect.
 # The generator preserves the timestamp when nothing changed.
 .PHONY: force-linked-assets
-build/linked_assets.c: force-linked-assets
+force-linked-assets:
 	@test -f "$(ASSET_DIR)/manifest.json" || $(MAKE) assets
+
+build/menu_art.c: force-linked-assets
+	python3 tools/menu_art.py "$(ASSET_DIR)" $(if $(ART),--art "$(ART)",)
+
+build/menu_art.o: build/menu_art.c include/menu_art.h
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/linked_assets.c: force-linked-assets
 	python3 tools/link_assets.py "$(ASSET_DIR)" $(if $(ART),--art "$(ART)",)
 
 build/linked_assets.o: build/linked_assets.c include/game_data.h
@@ -246,13 +254,44 @@ LINKED_CORE := $(filter-out build/hal_stub.o build/system.o build/boot.o $(PORT_
                build/linked_hal_stub.o build/linked_system.o build/linked_boot.o \
                build/linked_game_data.o build/linked_assets.o
 
+build/settings.o: src/settings.c include/settings.h include/menu_mouse.h include/cursor.h include/menu_art.h include/render.h include/config.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags sdl2) -c $< -o $@
+
+build/skirmish_menu.o: src/skirmish_menu.c include/menu_mouse.h include/menu_art.h include/settings.h include/skirmish.h include/m68k.h include/inputlog.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags sdl2) -c $< -o $@
+
+build/save_menu.o: src/save_menu.c include/menus.h include/save_menu.h include/savestate.h include/menu_art.h include/menu_mouse.h include/config.h include/settings.h src/unit_fields.h include/m68k.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags sdl2) -c $< -o $@
+
+build/menu_mouse.o: src/menu_mouse.c include/menu_mouse.h include/menus.h include/settings.h include/battle.h include/inputlog.h include/render.h include/menu_art.h include/battle_mouse.h include/m68k.h src/unit_fields.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags sdl2) -c $< -o $@
+
+build/battle_mouse.o: src/battle_mouse.c include/battle_mouse.h include/battle.h include/inputlog.h include/render.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags sdl2) -c $< -o $@
+
+.PHONY: check-settings
+check-settings: build/test_settings build/db4a-port
+	python3 tests/check_settings.py $<
+	python3 tests/check_large_view.py
+
+build/test_settings: tests/test_settings.c build/settings.o build/menu_art.o build/config.o
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags sdl2) $(filter %.c %.o,$^) -o $@ $(shell pkg-config --libs sdl2) -lm
+
+build/linked_sdl_main.o build/linked_main.o build/main.o: include/render.h
+build/linked_sdl_main.o build/sdl_main.o build/test_settings: include/frame_clock.h include/hal.h include/psg.h
+build/linked_sdl_main.o build/sdl_main.o: include/save_menu.h include/savestate.h include/settings.h include/input.h include/battle_mouse.h include/menu_mouse.h
 build/linked_sdl_main.o: CFLAGS += $(shell pkg-config --cflags sdl2)
 $(addprefix build/linked_,$(addsuffix .o,$(LINKED_MODULES))): build/linked_%.o: src/%.c include/game_data.h \
         include/hal.h include/system.h include/m68k.h src/native_step.h src/unit_internal.h src/unit_fields.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -DDB4A_LINKED -c $< -o $@
 
-build/linked_dispatch.o: src/dispatch.c include/m68k.h include/native.h
+build/linked_dispatch.o: src/dispatch.c include/m68k.h include/native.h include/probe.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -DDB4A_LINKED -DDB4A_NATIVE_ONLY -c $< -o $@
 
@@ -267,7 +306,16 @@ build/db4a-port: $(LINKED_CORE) build/linked_dispatch.o build/linked_main.o
 link-art-fixture: $(filter-out build/linked_assets.o,$(LINKED_CORE)) build/linked_dispatch.o build/linked_main.o
 	$(CC) $(CFLAGS) $^ "$(FIXTURE)/assets.c" -o "$(FIXTURE)/game" -lm
 
-build/db4a-port-sdl: $(LINKED_CORE) build/linked_dispatch.o build/linked_sdl_main.o
+SDL_UI := build/skirmish_menu.o build/settings.o build/menu_art.o build/menu_mouse.o build/save_menu.o build/battle_mouse.o
+
+.PHONY: check-save-menu
+check-save-menu: build/test_save_menu
+	python3 tests/check_save_menu.py $<
+
+build/test_save_menu: tests/test_save_menu.c $(SDL_UI) $(LINKED_CORE) build/linked_dispatch.o
+	$(CC) $(CFLAGS) -DDB4A_LINKED $(shell pkg-config --cflags sdl2) $^ -o $@ $(shell pkg-config --libs sdl2) -lm
+
+build/db4a-port-sdl: $(SDL_UI) $(LINKED_CORE) build/linked_dispatch.o build/linked_sdl_main.o
 	$(CC) $^ -o $@ $(shell pkg-config --libs sdl2) -lm
 
 .PHONY: port port-assets play-port
@@ -376,7 +424,7 @@ dist:
 	./tools/package.sh $(DIST)
 
 ## play - build and run the interactive SDL build
-##        usage: make play          (400 wide with mouse control, the defaults)
+##        usage: make play          (mouse control and wheel zoom)
 ##               make play WIDE=320 (the cartridge's own view)
 play: play-port
 
@@ -384,12 +432,25 @@ play: play-port
 play-reference: build/db4a-sdl
 	$(if $(WIDE),DB4A_WIDE=$(WIDE),) ./build/db4a-sdl "$(ROM)"
 
-build/db4a-sdl: $(COMMON_OBJS) build/sdl_main.o
+build/db4a-sdl: $(SDL_UI) $(COMMON_OBJS) build/sdl_main.o
 	$(CC) $^ -o $@ $(shell pkg-config --libs sdl2) -lm
 
 build/sdl_main.o: src/sdl_main.c include/render.h include/input.h include/hal.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags sdl2) -c $< -o $@
+
+build/mission_command.o build/mission_input.o build/mission_exit.o build/savestate.o build/inputlog.o build/linked_sdl_main.o build/sdl_main.o: include/battle.h
+build/options.o build/mission_command.o: include/skirmish.h
+build/skirmish.o: src/skirmish.c include/skirmish.h include/menus.h include/m68k.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/title.o build/boot.o build/linked_boot.o build/scenario.o build/scenario_enter.o build/mission_start.o build/mission_loop.o build/mission_result.o build/mission_stats.o build/savestate.o build/save_menu.o build/inputlog.o build/menu_mouse.o build/sdl_main.o build/linked_sdl_main.o: include/skirmish.h
+
+build/unit_pool.o build/scenario.o: include/battle.h
+build/battle.o: src/battle.c include/battle.h include/buildmenu.h include/mouse.h include/m68k.h include/cursor.h include/render.h src/unit_fields.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -c $< -o $@
 
 build/inputlog.o: src/inputlog.c include/inputlog.h include/input.h
 	@mkdir -p build
@@ -435,11 +496,11 @@ build/ym2612.o: src/ym2612.c include/ym2612.h include/psg.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/savestate.o: src/savestate.c include/savestate.h
+build/savestate.o: src/savestate.c include/savestate.h include/input.h include/m68k.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/splash.o: src/splash.c include/splash.h include/render.h include/config.h
+build/splash.o: src/splash.c src/pixel_font.h include/splash.h include/render.h include/config.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -459,7 +520,7 @@ $(UNIT_OBJS): build/%.o: src/%.c src/native_step.h src/unit_internal.h src/unit_
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/cursor.o: src/cursor.c include/unit.h include/script.h include/native.h include/m68k.h
+build/cursor.o: src/cursor.c include/unit.h include/script.h include/native.h include/m68k.h include/cursor.h include/render.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -467,11 +528,15 @@ build/mouse.o: src/mouse.c include/mouse.h include/input.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/buildmenu.o: src/buildmenu.c include/buildmenu.h include/input.h include/hal.h include/probe.h
+build/linked_main.o build/main.o build/sdl_main.o build/linked_sdl_main.o build/inputlog.o \
+build/title.o build/house_picker.o build/briefing.o build/options.o build/options_dialog.o \
+build/campaign_resume.o build/catalog_input.o build/starport_order.o build/buildmenu.o: include/menus.h
+build/catalog_input.o build/starport_order.o: include/buildmenu.h
+build/buildmenu.o: src/buildmenu.c include/buildmenu.h src/unit_internal.h src/native_step.h include/m68k.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/menus.o: src/menus.c include/menus.h include/buildmenu.h include/probe.h include/input.h include/hal.h
+build/menus.o: src/menus.c include/menus.h include/buildmenu.h include/config.h include/native.h include/m68k.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -498,13 +563,13 @@ build/hal_vdp.o: src/hal_vdp.c include/vdp.h include/m68k.h
 build/objects.o: src/objects.c include/objects.h include/vdp.h src/unit_fields.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/mapview.o: src/mapview.c include/mapview.h include/render.h include/vdp.h
+build/mapview.o: src/mapview.c include/mapview.h include/mouse.h include/render.h include/vdp.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 build/widescreen.o: src/widescreen.c include/widescreen.h include/render.h include/vdp.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/render.o: src/render.c include/render.h include/vdp.h include/objects.h include/config.h
+build/render.o: src/render.c include/render.h include/mapview.h include/mouse.h include/vdp.h include/objects.h include/config.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -523,6 +588,15 @@ vectors: verify-rom
 ## check-mouse - mouse steering must not hold the d-pad outside gameplay
 check-mouse: build/db4a
 	./tests/mouse.sh
+
+.PHONY: check-battle
+build/test_selection: tests/test_selection.c $(SDL_UI) $(LINKED_CORE) build/linked_dispatch.o
+	$(CC) $(CFLAGS) -Isrc -DDB4A_LINKED $(shell pkg-config --cflags sdl2) $^ -o $@ $(shell pkg-config --libs sdl2) -lm
+
+## check-battle - selection HUD, groups and orders in a recorded mission
+check-battle: build/db4a-port build/test_selection
+	SDL_VIDEODRIVER=dummy ./build/test_selection
+	python3 tests/check_battle.py
 
 ## check-state - save a state mid-run, resume from it, and require the same frame
 check-state: build/db4a
@@ -555,7 +629,7 @@ build/test_unit: $(COMMON_OBJS) tests/test_unit.c tests/test_unit_actions.c test
                  tests/test_catalog.c tests/test_mission_stats.c tests/test_title.c tests/test_tutorial.c \
                  tests/test_options.c tests/test_script_queries.c tests/test_video_fragments.c \
                  tests/test_static_services.c tests/test_static_video.c tests/test_action_names.c \
-                 tests/unit_fixture.h tests/fixture_edges.h include/script.h include/vdp.h include/input.h include/objects.h
+                 tests/unit_fixture.h tests/fixture_edges.h include/script.h include/vdp.h include/input.h include/objects.h include/render.h
 	$(CC) $(CFLAGS) -Isrc $(filter-out %.h,$^) -o $@ -lm
 
 .PHONY: check-native check-script-vm check-unit
@@ -587,9 +661,15 @@ check-decomp-pilot: verify-rom build/db4a
 	@python3 tests/decomp_pilot.py check "$(PC)" "$(ROM)" $(CC) $(CFLAGS) \
 	    $(filter-out build/dispatch.o,$(COMMON_OBJS)) build/main.o
 
-## check-menu - pointing at a build-console cell selects it
-check-menu: build/db4a
+.PHONY: check-skirmish
+## check-skirmish - play every map and house pairing, resume, restart and finish
+check-skirmish: build/db4a-port
+	python3 tests/check_skirmish.py
+
+## check-menu - hover and direct clicks in the build console and other game menus
+check-menu: build/db4a build/db4a-port
 	./tests/buildmenu.sh
+	python3 tests/check_menu_pointer.py
 
 ## check-objects - our reading of the object list reproduces the sprite table
 check-objects: build/db4a

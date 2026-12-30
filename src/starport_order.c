@@ -1,6 +1,7 @@
 /* The building menu leaves its starport in A2. A purchase commits
  * the quantity, stock and credits before resuming the mission. */
 #include "unit_internal.h"
+#include "buildmenu.h"
 
 enum { EVENT = 0xffbf2b, TIMER = 0xffc574, PENDING = 0xffc260,
        PLAYER = 0xffc278, BALANCE = 0xffc058, TOTAL = 0xffbff4,
@@ -50,6 +51,7 @@ static uint32_t panel(void) {
         slot_long(CPU.a[3]);
         return call(40, 0x43ce, 0x28a8c);
     case 0x28a8c:
+        menus_open(MENU_PORT);
         slot_word(240);
         return call(40, 0x439a, 0x28a96);
     case 0x28a96: case 0x28c86:
@@ -65,10 +67,13 @@ static uint32_t panel(void) {
         restore_regs(3, 5, 2, 3);
         return return_to_caller(108);
     case 0x28aae: return call(28, 0x4d46, 0x28ab4);
-    case 0x28ab4:
+    case 0x28ab4: {
+        uint32_t next = buildmenu_input(MENU_PORT);
+        if (next) return next;
         word(0, m68k_read8(EVENT));
         cmp16(CPU.d[0], 'A');
         return resume(42, CPU.z ? 0x28ad6 : 0x28ac2);
+    }
     case 0x28ac2: case 0x28aca:
         cmp16(CPU.d[0], pc == 0x28ac2 ? 'B' : 'C');
         return resume(22, CPU.z ? 0x28c90 : pc + 8);
@@ -105,6 +110,7 @@ static uint32_t panel(void) {
         flags_logic8(m68k_read8(EVENT));
         return resume(26, CPU.z ? 0x28aae : 0x28ce4);
     case 0x28ce4:
+        menus_close();
         slot_word(38);
         return call(40, 0xa7d8, 0x28cee);
     case 0x28d02:

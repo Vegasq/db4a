@@ -2,7 +2,7 @@
 #define SKIPINTRO_H
 #include <stdint.h>
 
-/* Start skips the opening sequence and lands on the title menu.
+/* A click or Start skips the opening sequence and lands on the title menu.
  *
  * The cartridge takes about 44 seconds to get from reset to START GAME, and
  * pressing anything during it does nothing at all -- there is no skip on the
@@ -19,13 +19,15 @@
 
 /* Claim the probe slot that spots the title menu. Call once at startup. */
 void skipintro_enable(int on);
+/* Restore the startup-only shortcut when loading an intro quicksave. */
+void skipintro_resume(unsigned frame);
 
 /* True while a skip would do something: enabled, and the title menu has not
  * been reached yet. The frontend uses this to decide whether Start belongs to
  * the skip or to the game. */
 int  skipintro_armed(void);
 
-/* Start was pressed. The skip runs at the next skipintro_step(). */
+/* The skip runs at the next skipintro_step(). */
 void skipintro_request(void);
 
 /* Call once per frame, BEFORE stepping the machine. Consumes the title-menu

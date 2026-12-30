@@ -1,6 +1,7 @@
 /* $264F4..$2694C. The campaign caller passes house then mission.
  * The loader itself expects mission then house. While the world is
  * being built, nonzero LOAD_DEPTH suppresses normal visibility rules. */
+#include "skirmish.h"
 #include "unit_internal.h"
 
 enum { LOAD_DEPTH = 0xffc148, MODE = 0xffc264, CURSOR = 0xffc248,
@@ -20,7 +21,9 @@ static uint32_t enter(void) {
         if (pc == 0x26512) CPU.a[7] += 2;
         slot_word(CPU.d[4]);
         push_word(CPU.d[3]);
-        if (pc == 0x26508) return call(46, 0x1f3e6, 0x26512);
+        /* Skip the campaign briefing, but keep its video reset. Otherwise
+         * the title's 128-cell planes corrupt Options and the HUD. */
+        if (pc == 0x26508) return call(46, skirmish.active ? 0x24484 : 0x1f3e6, 0x26512);
         return call(62, 0x2653c, 0x2651e);
     case 0x2651e:
         CPU.a[7] += 2;

@@ -23,6 +23,8 @@ ref/
 *.wav
 *.ram
 *.state
+*.db4a
+/saves/
 *.trace
 *.bundle
 

@@ -1,30 +1,14 @@
 # The build console (and the Starport)
 
-The Starport is the same widget with different data behind it -- same chrome,
-same cells, same handler shape -- so `src/buildmenu.c` drives both from one
-table. The differences are set out at the end.
+Both catalogs use the same three-column grid. The native input loop calls
+`buildmenu_input()` after reading the controller. It can accept a pointer
+choice at that point, before any command has been confirmed. Other menu
+handlers are described in [menus.md](menus.md).
 
-For the other screens -- house selection, the mentat, the title sequence -- see
-[menus.md](menus.md).
-
-Research notes for hooking mouse control into the build menu. Everything here
-is measured, not inferred from the disassembly alone; the reproduction command
-is given for each claim.
-
-## It is not a scene
-
-The obvious approach — look for a new value at `$FFFFE002` and gate on it, the
-way mouse control gates on gameplay — does not work. The console is a sub-mode
-of gameplay and the scene pointer never changes:
-
-```bash
-DB4A_LOG_SCENE=1 DB4A_REPLAY=data/recordings/level1atredis.txt ./build/db4a "$ROM"
-```
-
-A full winning mission produces only eight distinct scenes: `00000000`,
-`00017C32` (title), `00004500`, `00024724`/`00024812` (briefing, mentat),
-`00006D0C` (gameplay), `0000608E` (placing a building) and `0000B540`. The
-console opens and closes entirely inside `00006D0C`.
+The scene pointer alone is ambiguous. The console uses `$004500` during
+a mission, and that handler also runs during loading and house selection.
+The native loop claims the pointer on entry and releases it on exit.
+Loading a state inside the loop restores pointer input on the next poll.
 
 ## Getting one on screen
 
@@ -100,69 +84,26 @@ col = (x - 32) / 32        row = (y - 48) / 24
 
 covering x 32..127 and y 48..191.
 
-## How to drive it
+## Direct selection
 
-Two options, and the obvious one is wrong.
+`src/buildmenu.c` reads the occupied slots from the live table. On a new
+hover it passes the column in D0 and row in D1 straight to the normal
+offer lookup at `$84C8` or `$91D2`. This also handles disconnected slots.
+The preview routines at `$8302` and `$905A` update the picture, name and
+price. The four directional offsets are 0, 2, 4 and 6. For a pointer choice,
+offset 8 sends the highlight straight to its final position at `$8568` or
+`$925C`.
 
-**Writing `$FFBF8A`/`$FFBF8C` directly** moves the highlight but stops there.
-The code after `$84E8` also writes the item code to `$FFBFA1`, calls `$8302` to
-redraw the preview panel, and updates the list scroll. Warping the words leaves
-the panel showing the previous item's picture and price — the map cursor
-tolerates a direct write precisely because everything downstream is recomputed
-from it every frame, and this is the opposite case.
+A click carries its own cell. After any necessary preview update it resumes
+at `$28894` or `$28AD6` to validate the selected command, availability and
+cost. Disabled FIX and STOP still show their previews. Empty areas have
+no target. Right click selects EXIT.
 
-**Synthesising direction presses** keeps all of that correct, and the objection
-that sank it for the map cursor does not apply here: the grid is 3x6, so the
-worst case is five steps rather than a 320-pixel journey at 3 px/frame. The
-handler is edge-triggered — a six-frame hold moved exactly one cell in the test
-above — so each step needs a press frame and a release frame, giving a worst
-case around ten frames, or 200 ms, and typically far less.
-
-## Detecting that the console is open
-
-No RAM flag was found that reliably distinguishes open from closed: `$FFBF86`,
-`$FFBF32`, `$FFBFB4` and `$FFC728` all read the same either way, and the cell
-table at `$FFBF8E` keeps its contents after the console closes, so it cannot be
-used as a proxy.
-
-The reliable signal is execution, not state: **the console is open exactly when
-the handler at `$8462` runs.** The dispatcher already sees every block entry,
-so this costs one comparison and is exact by construction — the same trick as
-the native-override table in `include/native.h`.
-
-## The implementation
-
-`src/buildmenu.c`, enabled with mouse control and disabled on its own with
-`DB4A_MENU_MOUSE=0`.
-
-1. `menu_probe_pc` holds `$8462` while the feature is on, and the dispatch loop
-   compares each block entry against it. Zero when off, so the probe costs one
-   comparison against a global and nothing else.
-2. The pointer is hit-tested to `(row, col)`; cells reading `$80` and points
-   outside the grid are ignored, so the highlight simply does not move.
-3. The highlight steps towards the target with pulsed presses — one press
-   frame, one release frame, because the handler is edge-triggered.
-4. The step picks the longer axis first, but only onto a cell that exists. A
-   naive per-axis walk gets stuck the moment the grid is ragged, which it
-   usually is: from STOP at (0,2) straight down is `$80` and the handler
-   refuses, so the walk has to go along the top row first.
-5. `buildmenu_steer()` returns 1 whenever the console is open, and the callers
-   skip `mouse_steer()` in that case. Both drive the d-pad, and `mouse_steer`
-   would additionally be writing map-cursor variables underneath a screen that
-   is not the map.
-
-Hovering gets item previews for free: moving the highlight is what makes the
-game redraw the panel, so pointing at an item shows its name and price —
-CONCRETE 15, WINDTRAP 300/100/400 — exactly as if it had been reached with the
-d-pad. That is the payoff for pressing buttons rather than writing the words.
-
-```bash
-make check-menu
-```
-
-Regenerates the console state from the committed recording and checks all three
-top buttons, both items, an empty cell, a point off the grid, and that
-`DB4A_MENU_MOUSE=0` really disables it.
+`make check-menu` checks the build grid at two widths and exercises actual
+orders in the standalone game. The Starport test gives a yard in a temporary
+copy of mission one a Starport inventory. It checks that hovering a Trike
+and clicking a Tank decrements only Tank stock. An optional real Starport
+save also works with `tests/buildmenu.sh`.
 
 ## The Starport
 
@@ -183,16 +124,9 @@ from x 32..63 to 64..95, and one cell down from y 48..71 to 72..95, on both
 screens. A live cell table reads `1C 1D 20 / 01 07 09 / 0A 0D 0F / 10 11 FF`,
 which is EXIT/FIX/STOP and then eight purchasable vehicles.
 
-**The handler does not run every frame.** The Starport's alternates, so the
-probe reports starport/none/starport/none. Detection therefore holds a console
-open for a few frames after its handler was last seen instead of dropping it
-the first frame it is missing. Without that the steering saw a closed screen
-every other frame, never finished its press/release pulse, and the highlight
-did not move at all -- which is exactly how this first behaved, with every
-pointer target leaving the selection at (0,0).
-
-`DB4A_LOG_CONSOLE=1` prints which console the probe thinks is up; it is what
-showed the alternation.
+The Starport may skip an input poll on alternating frames. The active
+screen stays registered between polls, and the click queue holds each
+target until consumed. `DB4A_LOG_CONSOLE=1` logs screen changes.
 
 ## The crash this came with
 

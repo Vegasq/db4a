@@ -2,6 +2,7 @@
  * names, house selectors and scenario numbers. The editable field
  * holds ten characters and a trailing zero. */
 #include "unit_internal.h"
+#include "menus.h"
 
 enum { DIRECTORY = 0x8811c, PLAYER = 0xffc278, MISSION = 0xffc04c,
        PREVIOUS = 0xffc050, FIELD = 47 };
@@ -160,6 +161,7 @@ static uint32_t start(void) {
         slot_long(CPU.a[0]);
         return call(40, 0x4320, 0x21648);
     case 0x21648:
+        menus_open(MENU_PASSWORD);
         slot_word(240);
         return call(40, 0x439a, 0x21652);
     case 0x21652:
@@ -168,6 +170,7 @@ static uint32_t start(void) {
         return resume(12, 0x21656);
     case 0x21656: return call(28, 0x4d46, 0x2165c);
     case 0x2165c:
+        CPU.d[0] = menus_input(MENU_PASSWORD, CPU.d[0]);
         word(4, CPU.d[0]);
         CPU.d[0] = sub32(sx16(CPU.d[4]), 'A');
         return resume(46, CPU.n ? 0x21834 : 0x2166c);
@@ -337,6 +340,7 @@ static uint32_t refresh(void) {
         flags_logic16(CPU.d[7]);
         return resume(30, CPU.z ? 0x21656 : 0x2188c);
     case 0x2188c:
+        menus_close();
         word(0, CPU.a[5]);
         cmp16(CPU.d[0], 1);
         return resume(26, CPU.z ? 0x21894 : 0x218ce);

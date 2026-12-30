@@ -3,6 +3,8 @@
  * D5 the confirmation consumed at $E26C. A2 and A3 change roles
  * between the three buttons. Preserve the exact call boundaries. */
 #include "unit_internal.h"
+#include "skirmish.h"
+#include "battle.h"
 
 enum {
     CELL = 0xffc240, GOAL = 0xffc244, FOCUS = 0xffc248, BUTTON = 0xffbf2b,
@@ -40,15 +42,19 @@ static uint32_t call_word(uint16_t id, uint32_t dest, unsigned cycles, uint32_t 
 static uint32_t command_start(void) {
     uint32_t pc = m68k_cur_block, unit = CPU.a[2], b = CPU.a[3];
     switch (pc) {
-    case 0x27b4c:
+    case 0x27b4c: {
         for (int i = 4; i >= 2; --i) save(CPU.a[i]);
         for (int i = 6; i >= 3; --i) save(CPU.d[i]);
         CPU.a[7] -= 4;
-        word(3, m68k_read16(CELL));
+        uint16_t cell = m68k_read16(CELL);
+        uint8_t button = m68k_read8(BUTTON);
+        battle_command(&cell, &button);
+        word(3, cell);
         CPU.d[5] = 0;
-        word(0, m68k_read8(BUTTON));
+        word(0, button);
         cmp16(CPU.d[0], 'A');
         return resume(150, CPU.z ? 0x27b7c : 0x27b68);
+    }
     case 0x27b68:
         cmp16(CPU.d[0], 'B');
         return resume(22, CPU.z ? 0x2838e : 0x27b70);
@@ -850,6 +856,8 @@ static uint32_t cancel_or_pause(void) {
         flags_logic16(CPU.d[0]);
         return resume(14, CPU.z ? 0x28588 : 0x28580);
     case 0x28580:
+        /* A valid campaign password leaves the stand-alone match. */
+        if (skirmish.active) skirmish = (struct skirmish_config){0};
         m68k_write16(0xffc14c, 1);
         flags_logic16(1);
         return resume(20, 0x28588);

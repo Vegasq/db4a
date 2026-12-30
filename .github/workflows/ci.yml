@@ -153,16 +153,20 @@ jobs:
       - name: Build
         run: make
       # Each of these is a property the project has broken at least once.
-      - name: Save state round trip
-        run: make check-state
+      - name: Display settings and persistence
+        run: make check-settings
+      - name: Save browser and state round trip
+        run: make check-save-menu check-state
       - name: All three houses load
         run: make check-houses
       - name: C overrides match the cartridge code they replace
         run: make check-native
       - name: The cursor reaches the widened strip
         run: make check-cursor
-      - name: Pointer selects build-console cells
-        run: make check-menu
+      - name: Group selection and battlefield orders
+        run: make check-battle
+      - name: Direct menu clicks, build previews and purchases
+        run: make check-menu check-skirmish
       - name: The cartridge's own view is exact at every size
         run: make check-res
       - name: The map renderer agrees with the cartridge

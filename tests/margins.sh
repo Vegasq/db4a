@@ -98,7 +98,7 @@ ST=build/cursorfield.state
 [ -f "$ST" ] || DB4A_REPLAY=$REC DB4A_SAVE_AT=9000:$ST ./build/db4a "$ROM" 9010 >/dev/null 2>&1
 
 edges() {  # wide tall -> "left bottom"
-    DB4A_LOAD=$ST DB4A_WIDE=$1 DB4A_TALL=$2 DB4A_MOUSE=1 DB4A_MOUSE_TARGET="0,219" \
+    DB4A_LOAD=$ST DB4A_WIDE=$1 DB4A_TALL=$2 DB4A_MOUSE=1 DB4A_MOUSE_TARGET="0,$(($2 - 5))" \
         DB4A_RAMDUMP=1 DB4A_SHOTS=9600 DB4A_PPM="$TMP/e" ./build/db4a "$ROM" 700 >/dev/null 2>&1
     python3 -c "
 import struct,sys
@@ -109,7 +109,7 @@ print(g(0xE3BE)-($1-320), g(0xE3C0)+$2)"
 
 read -r base_l base_b <<<"$(edges 320 224)"
 echo "  320x224  view stops with its west edge at $base_l and its south edge at $base_b"
-for size in "400 224" "320 256" "400 256" "512 256"; do
+for size in "400 224" "320 256" "400 256" "512 256" "800 600" "1024 768"; do
     set -- $size
     read -r l b <<<"$(edges "$1" "$2")"
     if [ "$l" -eq "$base_l" ] && [ "$b" -eq "$base_b" ]; then

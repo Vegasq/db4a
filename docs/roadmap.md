@@ -167,7 +167,7 @@ intact.
 
 | Enhancement | Notes |
 |-------------|-------|
-| Save states | F5 / F9, `DB4A_STATE` sets the path. Whole machine, verified byte-identical by `make check-state`. The cartridge has no SRAM, so without these a mission must be played in one sitting. |
+| Save states | F5 / F8, `DB4A_STATE` sets the path. Whole machine, verified byte-identical by `make check-state`. The cartridge has no SRAM, so without these a mission must be played in one sitting. |
 | Pause | P |
 | Fast-forward | hold `` ` `` or F; skips frame pacing and drops audio rather than queueing minutes of it |
 | Remappable input | `DB4A_KEYS="a=q,b=w"`, gamepad supported, several alternates per button |

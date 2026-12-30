@@ -1,6 +1,7 @@
 /* The campaign display has a fixed sprite template, with offsets
  * for each house and independently queued eye and mouth frames. */
 #include "unit_internal.h"
+#include "menus.h"
 
 enum { SAT = 0xffa62c, BUFFER = 0xff0000, CTRL = 0xc00004, DATA = 0xc00000,
        PALETTE = 0xffb3b6, FREEZE = 0xffb3b4, SELECTED = 0xfff3ba, TIMER = 0xffe010,
@@ -227,9 +228,12 @@ static uint32_t choice(void) {
         CPU.a[1] += 8;
         return resume(62, dbra_word(enter ? 0 : 7) ? pc : pc + 18);
     }
-    case 0x25ca6: return call(24, 0xfd4, 0x25caa);
+    case 0x25ca6:
+        menus_open(MENU_MENTAT);
+        return call(24, 0xfd4, 0x25caa);
     case 0x25caa: return call(24, 0xec0, 0x25cae);
     case 0x25cae:
+        CPU.d[0] = menus_input(MENU_MENTAT, CPU.d[0]);
         CPU.a[1] = SAT;
         CPU.z = !(CPU.d[0] & 64);
         return resume(38, CPU.z ? 0x25cbc : 0x25d1e);
@@ -269,7 +273,9 @@ static uint32_t choice(void) {
         CPU.a[7] += 4;
         restore_regs(0, 7, 0, 6);
         return resume(158, 0x25ca6);
-    case 0x25d1e: return play_effect(40, 0x25d2e);
+    case 0x25d1e:
+        menus_close();
+        return play_effect(40, 0x25d2e);
     case 0x25d2e:
         CPU.a[7] += 4;
         restore_regs(0, 7, 0, 6);

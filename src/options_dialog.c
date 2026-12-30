@@ -1,6 +1,7 @@
 /* Palette operations, text sprites, and the Yes/No prompt shared by
  * the title and in-game menus. */
 #include "unit_internal.h"
+#include "menus.h"
 
 enum { DATA = 0xc00000, CTRL = 0xc00004, X = 0xffdbf0, Y = X+2, SPRITE = X+6,
        DY = X+8, DX = X+10, ROW = X+12, LIST = 0xfffff5b0, BOX = 0xffdcac };
@@ -297,11 +298,13 @@ static uint32_t confirm(void) {
         return call(96, 0x22190, pc + 20);
     }
     case 0x21ad2:
+        menus_open(MENU_CONFIRM);
         CPU.a[7] += 8;
         return call(44, 0x22290, 0x21ada);
     case 0x21ada: return resume(10, 0x21b58);
     case 0x21adc: return call(28, 0x4d46, 0x21ae2);
     case 0x21ae2:
+        CPU.d[0] = menus_input(MENU_CONFIRM, CPU.d[0]);
         push_word(CPU.d[0]);
         return call(38, 0x2244c, 0x21aea);
     case 0x21aea:
@@ -346,6 +349,7 @@ static uint32_t confirm(void) {
         flags_logic16(CPU.d[4]);
         return resume(14, CPU.z ? 0x21adc : 0x21b5c);
     case 0x21b5c:
+        menus_close();
         flags_logic16(CPU.d[3]);
         return resume(14, CPU.z ? 0x21b60 : 0x21b64);
     case 0x21b60: case 0x21b64:

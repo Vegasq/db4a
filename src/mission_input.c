@@ -1,6 +1,7 @@
 /* Frame timing and the two input readers. Mission input consumes the
  * action staged by VBlank. Menus poll both controllers directly. */
 #include "unit_internal.h"
+#include "battle.h"
 
 enum {
     HANDLER = 0xffe002, FRAME = 0xffe006, PREVIOUS = 0xffe008, ELAPSED = 0xfffffe,
@@ -49,6 +50,19 @@ static uint32_t consume_input(void) {
         return resume(26, CPU.z ? 0x4c90 : 0x4cae);
     case 0x4c90: return call(28, 0xe260, 0x4c96);
     case 0x4c96:
+        /* Complete one native command and targeting pass per recipient.
+         * Consume the physical button latch just once for the group. */
+        if (battle_next_order()) return call(28, 0xe260, 0x4c96);
+        {
+            uint32_t unit;
+            uint16_t arg;
+            uint32_t routine = battle_followup(&unit, &arg);
+            if (routine) {
+                push_word(arg);
+                push_long(unit);
+                return call(64, routine, 0x4c96);
+            }
+        }
         CPU.cycles += 70;
         CPU.a[7] -= 2;
         m68k_write16(CPU.a[7], get_sr());

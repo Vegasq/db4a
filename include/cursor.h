@@ -14,4 +14,10 @@ int cursor_scroll_band(void);
  * clamped to the map that actually exists. 0 unless widescreen gameplay. */
 int cursor_west_extension(void);
 
+/* Reanchor the camera after the SDL viewport changes. */
+void cursor_zoom(int dx, int dy);
+/* Width in world pixels. Zero outside live mouse gameplay. */
+int cursor_map_width(void);
+void cursor_fit_view(int radar_inset);
+
 #endif

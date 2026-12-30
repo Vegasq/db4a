@@ -1,4 +1,4 @@
-/* Start skips the opening sequence -- see include/skipintro.h for the shape
+/* A click or Start skips the opening sequence. See include/skipintro.h for the shape
  * of it and why it fast-forwards rather than jumping.
  *
  * Finding the landing point. The intro is not one scene: $FFFFE002 holds
@@ -6,8 +6,7 @@
  * planet zoom, the DUNE title and the menu are one routine that waits for
  * vblank itself instead of returning to the dispatcher. So there is no scene
  * value that means "the menu is up", and the screen has to be identified by
- * its code running -- the same trick as house selection and the build console,
- * see include/probe.h.
+ * its code running. See include/probe.h.
  *
  * Two block traces, one cut before the menu appeared and one after, differ by
  * 67 blocks, all in $177D4-$17B56. $178C8 is the head of the loop that reads
@@ -40,10 +39,18 @@ static int pending;                     /* Start was pressed, skip not run yet *
 void skipintro_enable(int on) {
     const char *e = cfg("DB4A_SKIPINTRO");
     enabled = (e && *e == '0') ? 0 : (on ? 1 : 0);
+    if (!enabled) pending = 0;
     probe_watch(PROBE_TITLE_MENU, enabled ? TITLE_MENU_LOOP : 0);
 }
 
 int skipintro_armed(void) { return enabled && !reached; }
+
+void skipintro_resume(unsigned frame) {
+    /* Save states carry the absolute frame, including the skipped frames.
+     * A mission loaded straight from boot never runs the title probe. */
+    reached = frame >= 2164;
+    skipintro_enable(!reached);
+}
 
 void skipintro_request(void) { if (skipintro_armed()) pending = 1; }
 

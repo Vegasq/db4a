@@ -7,7 +7,6 @@
 #include "m68k.h"
 #include "native.h"
 #include "native_bus.h"
-#include "buildmenu.h"
 #include "probe.h"
 #include "widescreen.h"
 #include "mapview.h"

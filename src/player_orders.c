@@ -201,9 +201,14 @@ static uint32_t assign_target(void) {
         CPU.d[0] = add32(CPU.d[0], CPU.d[0]);
         move_word(0, m68k_read16(0xe2fc + CPU.d[0]));
         return resume(40, 0xe2fc + sx16(CPU.d[0]));
-    case 0xe312: case 0xe31a:
-        cmp8(m68k_read8(CPU.a[4] + OBJECT_TYPE), pc == 0xe312 ? 12 : 13);
+    case 0xe312: case 0xe31a: {
+        /* A linked unit need not be targeting a building. In that case
+         * $2E1D0 returns zero and the original comparison sees $FF at
+         * address 2 (initial stack vector). Neither building type matches. */
+        uint8_t type = CPU.a[4] ? m68k_read8(CPU.a[4] + OBJECT_TYPE) : 0xff;
+        cmp8(type, pc == 0xe312 ? 12 : 13);
         return resume(30, CPU.z ? 0xe324 : pc + 8);
+    }
     case 0xe322:
         CPU.a[2] = 0;
         return resume(8, 0xe324);

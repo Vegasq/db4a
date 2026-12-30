@@ -262,36 +262,59 @@ No separate cartridge file is required.
 Controls
 --------
 
+Click once during the notice or intro to reach the title menu.
+
     the mouse       point at the map and the cursor goes there
-    left / right /
-      middle click  A / B / C
+    wheel up/down   zoom in/out during play. F9 then Enter saves the zoom
+    left click      select a unit or building, clear on empty ground
+    left drag       select a group of friendly units
+    Shift + left    toggle one unit or add a selection box
+    double-click    select units of that type on screen (also Ctrl + click)
+    Ctrl + 0-9      set group, Shift + number adds units
+    0-9             recall group, double-tap to center the view
+    F2              select all combat units
+    right click     move to ground or attack an enemy
+                    without units, repeat production at an idle yard or factory
+    group portraits click to select one, Shift removes, Ctrl keeps that type
+                    use the arrows or wheel over the group to change pages
+    A then left     attack-move, right click or Esc cancels targeting
+    Shift + order   queue up to 16 orders and show the lead unit's route
+    S               stop and clear queued orders
+    middle click    C
     arrows          D-pad
-    Q / W / E       A / B / C          (Z/X/C and Space/Alt/Shift also work)
+    Q / W / E       A / B / C          (Z/X/C and Space/Alt also work)
     Enter           Start              (Tab also works)
-    F5 / F9         save / load a state -- the cartridge has no battery save
+    F5 / F8         quicksave / quickload
+    F6 / F7         open Save Game / Load Game
+    F9              display settings (arrows, Enter to apply, Esc to cancel)
     P               pause
     ` or F          fast-forward while held
     F11             fullscreen
-    Esc             quit
+    Esc             open menu / back / cancel targeting. Choose Exit Game to quit
 
-Pointing also works in the menus: the Construction Yard's build console, the
-Starport, house selection and the mentat's yes/no. Gamepads are picked up
-automatically.
+Click Menu above the minimap to open Options, then Display for F9 settings.
+Click Skirmish on the title screen to choose a map and two houses with the
+arrows or wheel. Click the preview or press Space to browse all 27 maps.
+Use the wheel to turn pages. Start Battle begins a match against a built-up base.
+Destroy the enemy base to win. End Skirmish returns to the title screen.
+Choose Save Game and New Save to name a save, or select one to overwrite.
+Load Game is available on the title screen and in mission Options. Turn
+pages with the wheel or arrow keys. Back up the saves folder before updating.
+Use the arrows or wheel to change an audio preview. Click its name to play it.
+Right click goes back or cancels a confirmation. Hover a build or Starport
+icon to preview it and click to order. During placement, left builds and
+right cancels. Gamepads are picked up automatically.
 
 
 What is different from the Mega Drive
 ------------------------------------
 
-Two things are on by default here that the cartridge never did, because they
-are the point of this build:
+Mouse control and map zoom are on by default. Zoom changes the battlefield
+while the HUD stays at a fixed size. When drawing falls behind, the game
+can skip a picture to keep the music and simulation on time.
 
-  * the view is 400 pixels wide instead of 320, opening more map on the left
-    during play
-  * the mouse drives the cursor, which on the cartridge crawls at three pixels
-    a frame
-
-Either can be turned off in db4a.conf -- `wide = 320` and `mouse = 0` -- and
-with both off you are looking at the cartridge's own picture, pixel for pixel.
+For the original view with a keyboard or gamepad, set `wide = 320`,
+`tall = 224` and `mouse = 0` in db4a.conf.
 
 
 Settings

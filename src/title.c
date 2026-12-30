@@ -1,7 +1,9 @@
 /* The title caller requests the long intro on the first visit. On
  * later visits it goes straight to Start Game, Options and Tutorial.
  * A3 keeps that flag and A4/A5 the original plane addresses. */
+#include "skirmish.h"
 #include "unit_internal.h"
+#include "menus.h"
 
 enum { MUSIC = 0xffdc50, EFFECTS = 0xffdc51, RESUME = 0xffc024 };
 
@@ -234,6 +236,7 @@ static uint32_t present(void) {
     case 0x17894: return tint(0x666, 13, 2, 0x1fe14, 0);
     case 0x178a6: return tint(0x666, 15, 2, 0x1fe14, 4);
     case 0x178ba:
+        menus_open(MENU_TITLE);
         CPU.a[7] += 4;
         CPU.d[5] = 1;
         CPU.d[3] = 0;
@@ -248,6 +251,11 @@ static uint32_t poll(void) {
     switch (pc) {
     case 0x178c8: return call(28, 0x4d46, 0x178ce);
     case 0x178ce:
+        if (skirmish.active) {
+            word(4, 'A');
+            return resume(30, 0x178f8);
+        }
+        CPU.d[0] = menus_input(MENU_TITLE, CPU.d[0]);
         word(4, CPU.d[0]);
         cmp16(CPU.d[0], 'D');
         return resume(30, CPU.z ? 0x178e0 : 0x178d8);
@@ -322,6 +330,7 @@ static uint32_t leave(void) {
     uint32_t pc = m68k_cur_block;
     switch (pc) {
     case 0x1797c:
+        menus_close();
         flags_logic8(m68k_read8(EFFECTS));
         return resume(26, CPU.z ? 0x1798e : 0x17984);
     case 0x17984: return cue(12, 0x2dd1e);
@@ -421,7 +430,9 @@ static uint32_t startup(void) {
         return call(886, 0xc7e9e, 0x9464);
     }
     case 0x9464:
-        CPU.d[4] = 1;
+        /* Returning from a match goes straight to the title choices. */
+        CPU.d[4] = !skirmish.active;
+        skirmish = (struct skirmish_config){0};
         m68k_write16(RESUME, 0);
         flags_logic16(0);
         return resume(38, 0x94ce);
