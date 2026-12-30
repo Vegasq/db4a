@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>db4a &mdash; Dune: The Battle for Arrakis, rebuilt native</title>
-<meta name="description" content="A community remaster of Dune: The Battle for Arrakis (Mega Drive, 1993). The cartridge's 68000 code is statically recompiled into C: one native binary for Linux, macOS and Windows, with mouse control, widescreen and save states.">
-<meta property="og:title" content="db4a &mdash; Dune: The Battle for Arrakis, rebuilt native">
-<meta property="og:description" content="A community remaster of the Mega Drive original. Mouse control, widescreen, save states &mdash; running from statically recompiled 68000 code, not an emulator.">
+<meta name="description" content="Play the Mega Drive classic on Windows or Linux. Command groups with the mouse, fight on 27 skirmish maps, zoom the battlefield and save your campaign.">
+<meta property="og:title" content="db4a &mdash; Dune: The Battle for Arrakis">
+<meta property="og:description" content="A native community port with 27 skirmish maps, mouse controls, named saves and widescreen zoom.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="img/og.png">
+<meta property="og:image" content="https://vegasq.github.io/db4a/img/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="img/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,9 +22,10 @@
   <div class="wrap">
     <a class="brand" href="#top">db4a</a>
     <nav class="topnav">
-      <a href="#mouse">Mouse</a>
-      <a href="#widescreen">Widescreen</a>
-      <a href="#quality">Comforts</a>
+      <a href="#skirmish">Skirmish</a>
+      <a href="#mouse">Controls</a>
+      <a href="#widescreen">Zoom</a>
+      <a href="#quality">Saves</a>
       <a href="#campaign">Campaign</a>
       <a href="#accuracy">Accuracy</a>
       <a href="#get">Download</a>
@@ -36,73 +37,84 @@
 <header class="hero" id="top">
   <div class="wrap">
     <div>
-      <p class="eyebrow">Unofficial &middot; <b>community remaster</b> &middot; Mega Drive, 1993</p>
+      <p class="eyebrow"><b>Unofficial port</b> &middot; Mega Drive, 1993</p>
       <h1>db4a</h1>
       <p class="h1sub">Dune: The Battle for Arrakis,<br>rebuilt as a native binary.<span class="caret">_</span></p>
-      <p class="lede">Not an emulator running a cartridge in a generic machine. The game's
-      68000 code is <b>statically recompiled into C</b>, compiled into the executable and
-      linked against an SDL2 hardware layer. What you run is one native program that plays
-      the game.</p>
-      <p>On top of that faithful base sits the part this page is about: it plays with a
-      <b>mouse</b>, it plays <b>wider than a Mega Drive could</b>, and it saves state
-      wherever you like.</p>
+      <p class="lede">Lead Atreides, Harkonnen or Ordos through the campaign, or pick
+      one of <a href="#skirmish">27 skirmish maps</a> and take on a rival house.</p>
+      <p>Drag to select your army, right-click to give orders and scroll to zoom
+      out over the desert. Save a battle by name and resume it from the title screen.</p>
       <div class="cta">
         <a class="btn" href="https://github.com/Vegasq/db4a/releases/tag/remaster-latest">Download</a>
         <a class="btn ghost" href="https://github.com/Vegasq/db4a">Source on GitHub</a>
       </div>
-      <p class="dim" style="font-size:13.5px"><b>Windows and Linux</b> builds &mdash; unzip and
-      run, the Windows one needs nothing installed. The archives <b>include the cartridge</b>,
-      because the translated code reads its graphics, maps and sound out of it while it runs; no
-      claim is made that this is permitted. <a href="#cartridge">What that means</a>.</p>
+      <p class="dim platforms"><b>Windows and Linux.</b> Game resources are built
+      into the executable. No separate cartridge file required.
+      <a href="#get">Installation details</a></p>
     </div>
     <figure>
-      <div class="screen"><img src="img/title.png" alt="The Dune: The Battle for Arrakis title screen, rendered by db4a" width="320" height="224"></div>
-      <figcaption>Every screenshot here is <b>db4a's own output</b>, captured headlessly from the running build.</figcaption>
+      <div class="screen"><img src="img/title-menu.png" alt="db4a title screen with Load Game and Skirmish below Tutorial" width="1280" height="720"></div>
+      <figcaption>Click during the intro to go straight to the title screen.</figcaption>
     </figure>
   </div>
 </header>
 
+<section id="skirmish">
+  <div class="wrap">
+    <div class="sec-head"><h2>Skirmish</h2></div>
+    <p class="sec-sub">Choose your battlefield, your house and your opponent. Destroy the
+    enemy base before you lose yours. The campaign stays where you left it.</p>
+    <div class="cols2">
+      <figure>
+        <div class="screen"><img src="img/maps.png" alt="First page of nine terrain previews with Basalt Ridge highlighted" width="1280" height="720"></div>
+        <figcaption><b>27 maps</b> &middot; 6 compact and 21 large battlefields</figcaption>
+        <h3>Scout the terrain</h3>
+        <p>Choose <b>Skirmish</b> on the title screen. Click the map preview or
+        press <kbd>Space</kbd> to browse nine maps at a time. Use the wheel to
+        turn pages. The coloured squares mark the two construction yards.</p>
+      </figure>
+      <figure>
+        <div class="screen"><img src="img/skirmish.png" alt="Skirmish setup for Atreides against Harkonnen on Basalt Ridge" width="1280" height="720"></div>
+        <figcaption><b>Basalt Ridge</b> &middot; Atreides vs Harkonnen</figcaption>
+        <h3>Choose your opponent</h3>
+        <p>Set both houses with the arrows and click <b>Start Battle</b>.
+        You begin with troops, a construction yard and 3,000 credits.
+        The computer starts with a working base and 2,000 credits.</p>
+      </figure>
+    </div>
+  </div>
+</section>
+
 <section id="mouse">
   <div class="wrap">
     <div class="sec-head"><h2>Mouse control</h2></div>
-    <p class="sec-sub">On by default. Left button is A, right is B, middle is C &mdash; and the
-    cursor is under your pointer on the same frame you move it.</p>
-
+    <p class="sec-sub">Drag a box around friendly units. Right-click open ground to move
+    or an enemy to attack. Left-click empty ground to clear the selection.</p>
     <div class="feature">
       <div class="fcopy">
-        <span class="tag">The cartridge cannot do this</span>
-        <h3>Written, not steered</h3>
-        <p>The cartridge moves its own cursor at most <b>three pixels a frame</b>, so crossing
-        the screen takes over two seconds. No amount of nudging a d-pad emulation makes that
-        keep up with a pointer. So db4a writes the cursor position directly instead.</p>
-        <p>Its scrolling rule had to go too: the original scrolls whenever the cursor leaves a
-        box in the middle of the screen about a quarter of its width. That is fine for a
-        d-pad and unusable with a mouse, because the map lurches the moment you point away
-        from centre. A <b>24-pixel band at the screen edges</b> replaces it, with speed ramped
-        by how far into the band you have pushed.</p>
+        <h3>Command a group</h3>
         <ul class="ticks">
-          <li>The system pointer hides wherever the game draws a cursor of its own.</li>
-          <li>Arrow keys still scroll the map with mouse control on.</li>
-          <li>The view no longer re-centres when a building is ready to place &mdash; the
-              pointer is already where you are looking.</li>
+          <li>Double-click a unit to select its type on screen. <kbd>F2</kbd> selects all combat units.</li>
+          <li>Press <kbd>Ctrl</kbd> and a number to set a group. Press the number to recall it, or double-tap to centre the camera.</li>
+          <li>Hold <kbd>Shift</kbd> while giving orders to queue waypoints. The lead unit&rsquo;s route appears on the map.</li>
+          <li>Press <kbd>A</kbd> and click ground to attack-move. Press <kbd>S</kbd> to stop.</li>
         </ul>
       </div>
       <figure>
-        <div class="screen"><img src="img/gameplay-late.png" alt="An Atreides base in db4a, mid-mission" width="400" height="224"></div>
-        <figcaption>Mission one, <b>played to victory</b> and replayed frame for frame as a regression test.</figcaption>
+        <div class="screen"><img src="img/selection.png" alt="Eight selected units with green brackets, portraits and health bars. A Trike is highlighted." width="1280" height="720" loading="lazy"></div>
+        <figcaption>Click a portrait to select one unit. <b>Shift-click</b> removes it.
+        <b>Ctrl-click</b> keeps its type.</figcaption>
       </figure>
     </div>
-
     <div class="feature flip">
       <div class="fcopy">
-        <span class="tag cool">Menus too</span>
-        <h3>Point at a thing to pick it</h3>
-        <p>Pointer selection reaches the screens where it matters. In the Construction Yard's
-        build console, pointing at an icon selects it &mdash; showing its name and price &mdash;
-        and left click builds it. The Starport takes the pointer. So do house selection and the
-        mentat's yes-or-no.</p>
-        <p>Each of those is covered by a test that points at a cell and requires the game to
-        have selected it: <code>make check-menu</code> and <code>make check-menus</code>.</p>
+        <h3>Order another unit</h3>
+        <p>With no units selected, right-click an idle yard, factory or barracks
+        to repeat its last build. You can also right-click the producer&rsquo;s
+        picture in the sidebar.</p>
+        <p>Hover over a build or Starport icon for its name and price.
+        Click to order. Right-click to go back or cancel placement.</p>
+        <a href="https://github.com/Vegasq/db4a#controls">All controls &rarr;</a>
       </div>
       <div class="shots two">
         <figure>
@@ -121,25 +133,22 @@
 <section id="widescreen">
   <div class="wrap">
     <div class="sec-head"><h2>Widescreen</h2></div>
-    <p class="sec-sub">On by default at 400&times;224. Anything from 320 to 1024 works in either
-    direction, so 640&times;480 and 800&times;600 do too.</p>
-
+    <p class="sec-sub">Scroll up to zoom in or down to zoom out. Six wheel clicks
+    double or halve the magnification around the pointer.</p>
     <div class="feature">
       <div class="fcopy">
-        <h3>More map, not a stretched picture</h3>
-        <p>During gameplay the whole picture shifts right, which keeps the HUD flush against
-        the right edge with its backdrop still underneath it, and the new space opens on the
-        left as <b>more map</b>. Menus, the mentat and the cutscenes are 320-wide compositions
-        with nothing to anchor a wider one, so they are centred rather than stretched.</p>
-        <p>The extra picture is drawn from the game's own <b>map data, read straight out of
-        work RAM</b>. The cartridge only ever writes tiles for the 320 pixels it believes are
-        visible, so reading those back gives you leftovers that depend on which way you last
-        scrolled. Map data has no such dependence. It cannot invent map either: ground you
-        have never explored stays dark, exactly as the cartridge would leave it.</p>
-        <p><code>wide = 320</code> is a real off switch, not an approximation of one. The
-        cartridge's own 320 pixels come out <b>byte-identical</b> either way &mdash; proven at
-        nine view sizes up to 1024&times;1024, with the recorded mission replaying unchanged
-        at every one of them.</p>
+        <h3>Keep the radar in view</h3>
+        <p>The battlefield follows the shape of the window. The radar,
+        credits and portraits stay the same size as the terrain moves under them.
+        Menus and cutscenes keep their original proportions.</p>
+        <p>On a 16:9 screen you can zoom out to <b>1820&times;1024</b>
+        map pixels on large maps or <b>1024&times;576</b> on compact ones.</p>
+        <h3>Set your display</h3>
+        <p>Press <kbd>F9</kbd> for window size, display mode and zoom.
+        Press <kbd>Esc</kbd> to discard changes.
+        <kbd>F11</kbd> toggles desktop fullscreen.</p>
+        <p>Wide views reuse repeated terrain tiles. If the display falls behind,
+        the game can skip a picture to keep music and gameplay on time.</p>
       </div>
       <div class="cmp">
         <div>
@@ -155,17 +164,17 @@
 
     <div class="feature flip">
       <div class="fcopy">
-        <span class="tag calm">Up to the size of the map itself</span>
-        <h3>Why the ceiling is 1024</h3>
-        <p>The cartridge tells us so itself. The camera limits it writes leave a world exactly
-        <b>1024 pixels square</b> in both missions measured, so a 1024-wide view shows the whole
-        map at once and holds the camera still. Anything beyond that could only be empty space.</p>
-        <p>400 is the default rather than the maximum for a plainer reason: the wider the view,
-        the more of your screen is fog of war rather than scenery.</p>
+        <h3>See more of the battlefield</h3>
+        <p>The map comes from the game&rsquo;s terrain data. These images
+        compare the same moment of a replay at three sizes. The taller view
+        reveals ground below the base. Unexplored areas stay dark.</p>
+        <p>To keep a preferred zoom level between battles, scroll to the
+        view you want and press <kbd>F9</kbd>, then <kbd>Enter</kbd>. Recordings
+        and replays use a fixed zoom.</p>
       </div>
       <figure>
-        <div class="screen"><img src="img/gameplay-640.png" alt="The same mission running at 640x480" width="640" height="480"></div>
-        <figcaption>The same mission at <b>640&times;480</b>. Extra lines fill in below, from the same map data.</figcaption>
+        <div class="screen"><img src="img/gameplay-640.png" alt="The same mission running at 640 by 480" width="640" height="480" loading="lazy"></div>
+        <figcaption>Campaign replay at <b>640&times;480</b></figcaption>
       </figure>
     </div>
   </div>
@@ -173,79 +182,55 @@
 
 <section id="quality">
   <div class="wrap">
-    <div class="sec-head"><h2>Comforts</h2></div>
-    <p class="sec-sub">The small things a 1993 cartridge had no way to offer. None of them
-    change what the game simulates.</p>
-    <div class="grid">
-      <div class="card bevel">
-        <h4>Save states</h4>
-        <p><kbd>F5</kbd> writes, <kbd>F9</kbd> reads. The whole machine is recorded, and a
-        build that changes the CPU or chip layout refuses an old file rather than loading it
-        corrupt.</p>
-      </div>
-      <div class="card bevel">
-        <h4>Pause &amp; fast-forward</h4>
-        <p><kbd>P</kbd> pauses. Hold <kbd>`</kbd> (backtick) or <kbd>F</kbd> to run fast &mdash; useful
-        for the long stretches where you are waiting on spice.</p>
-      </div>
-      <div class="card bevel">
-        <h4>Fullscreen &amp; integer scaling</h4>
-        <p><kbd>F11</kbd> toggles fullscreen. Integer scaling makes every source pixel the same
-        number of screen pixels, at the cost of black borders.</p>
-      </div>
-      <div class="card bevel">
-        <h4>Gamepads &amp; remapping</h4>
-        <p>Pads are picked up automatically. Any face button can be rebound without a rebuild:
-        <code>keys = a=q,b=w,c=r</code>.</p>
-      </div>
-      <div class="card bevel">
-        <h4>A settings file</h4>
-        <p><code>db4a.conf</code> sits next to the binary, so you can tinker and restart without
-        a shell. The startup banner prints what actually resolved.</p>
-      </div>
-      <div class="card bevel">
-        <h4>Record &amp; replay</h4>
-        <p>Sessions record deterministically and replay frame for frame &mdash; keyboard and
-        pointer alike. It is how the regression tests are made.</p>
-      </div>
-      <div class="card bevel">
-        <h4>Menus that keep up</h4>
-        <p>Menu selection arrives in one step instead of crawling across the screen at the
-        cartridge's pace.</p>
-      </div>
-      <div class="card bevel">
-        <h4>Hand it to a friend</h4>
-        <p><code>make dist</code> packages the game, your cartridge and a config into one
-        folder that runs anywhere: <code>./play.sh</code>.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="houses">
-  <div class="wrap">
-    <div class="houses">
+    <div class="sec-head"><h2>Save and resume</h2></div>
+    <p class="sec-sub">Save a campaign mission or skirmish by name. Your selection,
+    control groups and queued orders come back with it.</p>
+    <div class="cols2">
       <figure>
-        <div class="screen"><img src="img/houses.png" alt="House selection: Atreides, Ordos and Harkonnen shields" width="640" height="448"></div>
-        <figcaption>All three houses load and play. Point at a shield and click.</figcaption>
+        <div class="screen"><img src="img/options.png" alt="Options with Save Game, Load Game, Exit Game and F9 Display" width="1280" height="720" loading="lazy"></div>
+        <figcaption><b>Esc</b> opens Options. Press again to go back.</figcaption>
+        <p>Choose <b>Save Game</b> or press <kbd>F6</kbd>, select <b>New Save</b>
+        and type a name. Choose <b>Exit Game</b> when you&rsquo;re done.</p>
       </figure>
-      <div>
-        <div class="sec-head"><h2>The same game</h2></div>
-        <p>The fidelity policy is <b>faithful first</b>. The base build matches the cartridge
-        closely enough that a reference emulator stays usable as a correctness oracle, and every
-        departure from it lives on a separate branch as a deliberate, reviewable patch.</p>
-        <p class="dim">So the remaster is not a reinterpretation. It is the 1993 game, with the
-        controls it would have had if it had been written for a machine with a mouse.</p>
-      </div>
+      <figure>
+        <div class="screen"><img src="img/load-game.png" alt="Load Game lists named Atreides mission saves and a quicksave" width="1280" height="720" loading="lazy"></div>
+        <figcaption><b>Load Game</b> is also on the title screen.</figcaption>
+        <p>Press <kbd>F7</kbd> to open the list during a battle.
+        The newest saves come first. Scroll to turn pages and choose a save to resume.</p>
+      </figure>
+    </div>
+    <div class="grid">
+      <div class="card bevel"><h4>Quick save</h4>
+        <p><kbd>F5</kbd> writes a quicksave. <kbd>F8</kbd> loads it.</p></div>
+      <div class="card bevel"><h4>Game speed</h4>
+        <p><kbd>P</kbd> pauses. Hold <kbd>F</kbd> or the backtick key to fast-forward.</p></div>
+      <div class="card bevel"><h4>Gamepads</h4>
+        <p>Gamepads connect automatically. Remap keyboard buttons in <code>db4a.conf</code>.</p></div>
+      <div class="card bevel"><h4>Updating</h4>
+        <p>Keep your <code>saves/</code> folder and <code>db4a.conf</code> when switching builds.</p></div>
     </div>
   </div>
 </section>
 
 <section id="campaign">
+  <div class="wrap houses" id="houses">
+    <figure>
+      <div class="screen"><img src="img/houses.png" alt="Atreides, Ordos and Harkonnen shields" width="640" height="448" loading="lazy"></div>
+      <figcaption>Click a shield to choose your house.</figcaption>
+    </figure>
+    <div>
+      <div class="sec-head"><h2>Campaign</h2></div>
+      <p>Choose <b>Start Game</b> to join a house. Meet your Mentat,
+      establish your first base and harvest enough spice to win the opening mission.</p>
+      <p>Each house has its own colours, briefing and path across Arrakis.</p>
+    </div>
+  </div>
+</section>
+
+<section id="gallery">
   <div class="wrap">
     <div class="sec-head"><h2>Beyond mission one</h2></div>
-    <p class="sec-sub">All three houses load and play, missions progress, and both endings are
-    reached. Every screen below is db4a's own output, from a replay or a scripted run.</p>
+    <p class="sec-sub">These captures follow the campaign through a briefing, a victory and a defeat.</p>
     <div class="gallery">
       <figure>
         <div class="screen"><img src="img/houses-hark.png" alt="Harkonnen selected" width="320" height="224" loading="lazy"></div>
@@ -277,7 +262,7 @@
       </figure>
       <figure>
         <div class="screen"><img src="img/spice.png" alt="A spice field beside a half-built base" width="400" height="224" loading="lazy"></div>
-        <figcaption><b>Spice, and fresh concrete</b><br>The map data the widened strip is filled from is this same ground.</figcaption>
+        <figcaption><b>Spice, and fresh concrete</b><br>A spice field beside a growing base.</figcaption>
       </figure>
     </div>
   </div>
@@ -286,8 +271,8 @@
 <section id="accuracy">
   <div class="wrap">
     <div class="sec-head"><h2>How closely it matches</h2></div>
-    <p class="sec-sub">All of it reproducible from a clean checkout. The project's own rule is
-    that a heuristic gets labelled as a heuristic.</p>
+    <p class="sec-sub">The reference tests compare original scenes and game behaviour.
+    Separate tests exercise the new controls, menus and all 162 skirmish starts.</p>
     <div class="cols2">
       <div>
         <table class="stats">
@@ -295,20 +280,16 @@
           <tr><td>Z80</td><td><b class="ok">zexdoc</b>, plus per-instruction T-state timing</td></tr>
           <tr><td>Menus</td><td><b class="ok">Pixel-exact</b> against Genesis-Plus-GX</td></tr>
           <tr><td>Gameplay</td><td><b>99.2%</b> &mdash; the residual is unit positions a pixel or two out</td></tr>
-          <tr><td>Pacing</td><td>PAL <b>49.7015 Hz</b>, 0.0002% drift</td></tr>
-          <tr><td>Audio</td><td>YM2612 + PSG. Music starts <b class="ok">within 0.02 s</b> of the reference; envelope correlation <b>0.80</b></td></tr>
-          <tr><td>Build</td><td><b>~35 s</b> from clean, no warnings</td></tr>
+          <tr><td>Pacing</td><td>PAL simulation target of <b>49.7015 Hz</b></td></tr>
+          <tr><td>Audio</td><td>YM2612 and PSG mixed at 44.1 kHz</td></tr>
         </table>
       </div>
       <div>
         <div class="note bevel">
           <h4>What is not finished</h4>
-          <p><b>Audio is a question of levels now, not timing.</b> The music bug is fixed:
-          the sound driver was losing a third of its Z80 interrupts, because the VDP holds
-          that interrupt as a level for one scanline and db4a was pulsing it. The music now
-          starts within <b>0.02 s</b> of the reference where it was 12.7 seconds late, and the
-          stream of chip writes matches to 0.3%. What is left is synthesis: the mix runs about
-          3.3 dB hot and its envelope correlates 0.80 against the reference rather than 1.0.</p>
+          <p><b>Sound fidelity.</b> The mix and some FM envelopes still differ
+          from the reference. The <a href="https://github.com/Vegasq/db4a/blob/master/docs/audio-plan.md">audio notes</a>
+          cover the measurements.</p>
           <p><b>Not every mission has been played.</b> The campaign's structure is verified
           &mdash; all three houses, mission progression, victory and defeat &mdash; but the
           later missions of each house have not been played through by hand.</p>
@@ -331,59 +312,44 @@
         </div>
         <table class="stats">
           <tr><td>Windows</td><td><code>*-windows.zip</code> &mdash; unzip anywhere and run
-            <code>play.bat</code>. <b>SDL2.dll is in the folder; there is nothing to install.</b></td></tr>
+            <code>play.bat</code>. <b>The SDL runtime libraries are included.</b></td></tr>
           <tr><td>Linux</td><td><code>*-linux.tar.gz</code> &mdash; needs SDL2 from your
             distribution, and <code>./play.sh</code> names the package if it is missing.</td></tr>
           <tr><td>macOS</td><td>Builds and passes its tests in CI, but no package is made for it
             yet. Build it from source.</td></tr>
         </table>
-        <p class="dim">Every archive carries a <code>BUILD.txt</code> that identifies the build
-        exactly &mdash; quote it in a bug report &mdash; and a <code>report/</code> directory.
-        <code>play.bat --record</code> writes your inputs there, and a recording replays
-        deterministically, so a bug caught in one can be reproduced rather than hunted for.</p>
-        <p class="dim">The tag rolls: there is no version scheme yet, so the release is replaced
-        on every push and always describes the current tip. Keep the file if you want to keep
-        the build.</p>
+        <p class="dim">The download updates when both packages succeed.
+        Check <code>BUILD.txt</code> for the commit. To report a bug, include
+        that commit and a recording made with <code>play.bat --record</code>
+        or <code>./play.sh --record</code>.</p>
       </div>
       <div>
         <h3>Build it yourself</h3>
 <pre>git clone https://github.com/Vegasq/db4a
 <span class="p">cd</span> db4a
 
-make          <span class="c"># generate, build, run the unit tests (~35 s)</span>
-make play     <span class="c"># play</span>
-
-make play WIDE=320    <span class="c"># the cartridge's own view</span>
-DB4A_MOUSE=0 make play <span class="c"># keyboard and pad only</span></pre>
-        <p class="dim">Linux, macOS and Windows &mdash; CI builds and tests all three on every
-        push. Developed on Fedora 44; any distribution with SDL2 and the analysis tools should
-        work.</p>
-        <p class="dim">Mouse control and the widened view are on by default and each switches
-        off, as above. The <code>faithful-v1</code> tag is the recompile with no modernisation
-        compiled in at all.</p>
+make          <span class="c"># build and test</span>
+make play     <span class="c"># launch the game</span></pre>
+        <p>Follow the <a href="https://github.com/Vegasq/db4a#requirements">setup instructions</a>
+        for Linux, macOS or Windows. A fresh build extracts the game data once.</p>
+        <p>Want to change the artwork? Open <code>build/assets/index.html</code>
+        after building. The <a href="https://github.com/Vegasq/db4a/blob/master/docs/assets.md">artwork guide</a>
+        explains how to preview edits and build with your own graphics.</p>
       </div>
     </div>
 
     <div class="note bevel" id="cartridge">
       <h4>About the cartridge</h4>
-      <p>The build <b>translates the ROM's 68000 code into C</b>, so without it there is nothing
-      to compile &mdash; not from a clean checkout, and not in CI. So the repository includes a
-      copy of the European cartridge, and <b>the download archives contain it too</b>, because
-      the binary keeps reading its graphics, maps and sound data out of it while it runs.</p>
+      <p>The source repository contains the European cartridge image used for
+      extraction and reference tests. The <b>standalone game</b> links extracted
+      graphics, maps, scripts and sound data into the executable. The Windows
+      and Linux downloads run without a separate ROM file.</p>
       <p>Nothing about the game's age changes who owns it, and <b>no claim is made here that
       including it is permitted.</b> If a rights holder asks for it to be removed, it will be
       removed &mdash; promptly, and from the history rather than just the tip, so clones stop
       carrying it. Open an issue or contact the repository owner.</p>
-      <p>The rest of the project stands without it. Every tool, every test and every line of
-      hand-written C here is original work, and the build falls back to requiring a dump you
-      supply yourself, exactly as it did before:</p>
-<pre>roms/Dune-The-Battle-for-Arrakis_Genesis_EN/
-    Dune - The Battle for Arrakis (E).bin
-
-sha1  133cc86b43afe133fc9c9142b448340c17fa668e</pre>
-      <p class="dim"><code>make verify-rom</code> checks it. Nothing else derived from the
-      cartridge is published &mdash; framebuffers, RAM dumps, save states and audio captures are
-      all regenerable from a <code>make</code> target, and <code>.gitignore</code> enforces it.</p>
+      <p class="dim"><a href="https://github.com/Vegasq/db4a#legal">Read the project&rsquo;s notice</a>
+      for details on the original game and the licence for the project&rsquo;s own work.</p>
     </div>
   </div>
 </section>
@@ -393,20 +359,14 @@ sha1  133cc86b43afe133fc9c9142b448340c17fa668e</pre>
     <div class="houses">
       <div>
         <div class="sec-head"><h2>How it works</h2></div>
-        <p><b>Static recompilation.</b> 68000 basic blocks are translated into generated C
-        functions, each returning the next PC, driven by a flat dispatch loop. Indirect
-        transfers are computed return values rather than nested calls, so the C stack never
-        grows.</p>
-        <p>That was chosen over a hand decompilation &mdash; realistically person-years for a
-        1 MiB cartridge &mdash; and over extracting the assets into a new engine. The deciding
-        factor: the game's main state machine dispatches through a function pointer held in
-        RAM, so static analysis alone cannot reach most of the ROM.</p>
-        <p><b>Instruction semantics are defined exactly once</b>, as data. The recompiler and
-        every generated test come from the same definition, so an instruction cannot behave one
-        way in one place and differently in another.</p>
-        <p class="dim">Some game logic is now ours: the cursor's edge-scrolling is reimplemented
-        in C, and a checker runs both implementations on every call, diffing RAM, registers,
-        flags, cycles and the exit PC.</p>
+        <p><b>Standalone player.</b> Native C routines handle gameplay.
+        SDL2 provides video, audio and input. The player reads resources directly
+        from the executable.</p>
+        <p><b>Reference build.</b> A separate build translates the original
+        68000 instructions to C. The developers use it to compare registers,
+        memory and timing as they recover more of the game logic.</p>
+        <p>Recorded missions let the team replay the same orders across different
+        views and check the result. See <a href="https://github.com/Vegasq/db4a#testing">how to run the tests</a>.</p>
       </div>
       <div class="relics">
         <figure class="box">
@@ -415,7 +375,7 @@ sha1  133cc86b43afe133fc9c9142b448340c17fa668e</pre>
         </figure>
         <figure class="cart">
           <img src="img/cart.jpg" alt="The European Mega Drive cartridge" width="900" height="573">
-          <figcaption>The European cartridge db4a reads</figcaption>
+          <figcaption>European cartridge</figcaption>
         </figure>
       </div>
     </div>
@@ -430,9 +390,8 @@ sha1  133cc86b43afe133fc9c9142b448340c17fa668e</pre>
     <p><i>Dune: The Battle for Arrakis</i> is &copy; Virgin Interactive / Westwood Studios,
     whose rights passed to Electronic Arts in 1998. Box and cartridge photography is used here
     to identify the game it rebuilds; every screenshot is of db4a's own output.</p>
-    <p>The repository and the download archives <b>include a copy of the cartridge</b>, for the
-    reason set out under <a href="#cartridge">About the cartridge</a>. No claim is made that this
-    is permitted, and it will be removed on request.</p>
+    <p>The downloads contain original game data.
+    See <a href="#cartridge">About the cartridge</a>.</p>
     <p><a href="https://github.com/Vegasq/db4a">github.com/Vegasq/db4a</a></p>
   </div>
 </footer>

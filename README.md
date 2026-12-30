@@ -1,7 +1,7 @@
 # db4a project page
 
 The source of <https://vegasq.github.io/db4a/>, the page advertising db4a:
-mouse control, widescreen, and the comforts around them.
+skirmish, mouse controls, zoom, saves and the standalone player.
 
 ## Why this is an orphan branch
 
@@ -28,8 +28,16 @@ img/           screenshots and art
 
 ## Where the screenshots come from
 
-Every screenshot is **db4a's own output**, captured headlessly from the build
-rather than taken from anywhere else. They are reproducible:
+All game screenshots come from db4a. The 1280×720 SDL captures show
+the current title menu, Skirmish setup and map picker, group selection,
+Options and Load Game. To reproduce them, use the windowed player with
+the mouse enabled. Open the first skirmish as Atreides, press F2 and
+hover over a Trike for the selection panel. Press Esc to see Options.
+Use disposable saves for the browser capture.
+
+The original comparison and campaign screenshots use the headless
+reference build. Run these commands from the game source tree after
+`make build/db4a` and `mkdir -p build/shots`.
 
 ```bash
 ROM="roms/Dune-The-Battle-for-Arrakis_Genesis_EN/Dune - The Battle for Arrakis (E).bin"
@@ -84,14 +92,9 @@ Add `--bind 0.0.0.0` to reach it from another device on the same network.
 
 ## Publishing
 
-Not published yet. When it should be:
-
-```bash
-git push origin gh-pages
-```
-
-then in the repository's **Settings -> Pages**, set the source to *Deploy from a
-branch*, branch `gh-pages`, folder `/ (root)`.
+Push the reviewed site commit with `git push origin gh-pages`.
+GitHub Pages serves the root of this branch. Check the Pages deployment
+and the live page after publishing.
 
 ## Working on it
 
