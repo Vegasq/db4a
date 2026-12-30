@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             make
@@ -73,12 +73,12 @@ jobs:
             diffutils
             git
             zip
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-pkg-config
-            mingw-w64-x86_64-SDL2
-            mingw-w64-x86_64-python
-            mingw-w64-x86_64-python-capstone
-            mingw-w64-x86_64-python-pillow
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-sdl2-compat
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-capstone
+            mingw-w64-ucrt-x86_64-python-pillow
       # MSYS2's git is a separate installation from the one actions/checkout
       # ran, and does not have this tree on its safe.directory list.
       # tools/package.sh asks git for the branch and commit, so it needs to.
@@ -120,7 +120,7 @@ jobs:
             echo
             echo '| download | for |'
             echo '|---|---|'
-            echo '| `*-windows.zip` | Windows x86-64. Unzip anywhere and run `play.bat` -- SDL2.dll is in the folder, there is nothing to install. |'
+            echo '| `*-windows.zip` | Windows x86-64. Unzip anywhere and run `play.bat`. The SDL runtime libraries are included. |'
             echo "| \`*-linux.tar.gz\` | Linux x86-64, built on GitHub's \`ubuntu-latest\`. Needs SDL2 from your distribution; \`./play.sh\` says so and names the package if it is missing. |"
             echo
             echo 'Both archives carry `BUILD.txt`, which identifies the build exactly. Quote it in a bug report, and send `report/` with it.'

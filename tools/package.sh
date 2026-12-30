@@ -24,7 +24,7 @@ cd "$root"
 # package manager on the far side to install one, its launcher is a .bat, and
 # .zip is the archive a Windows user can open without installing anything.
 case $(uname -s) in
-    MINGW*|MSYS*|CYGWIN*) host=windows; exe=.exe ;;
+    MINGW*|UCRT*|MSYS*|CYGWIN*) host=windows; exe=.exe ;;
     *)                    host=unix;    exe= ;;
 esac
 
@@ -108,14 +108,17 @@ mkdir -p "$dest/report"
 cp "build/db4a-port-sdl$exe" "$dest/db4a$exe"
 
 if [ "$host" = windows ]; then
-    # SDL2 is the only DLL the binary needs that Windows does not already have,
-    # and SDL2.dll itself pulls in nothing further from mingw64 -- so this one
-    # file makes the package self-contained. Found through ldd rather than
-    # hardcoded, so a different MSYS2 prefix still works.
-    dll=$(ldd "build/db4a-port-sdl$exe" | awk '/[Ss][Dd][Ll]2\.dll/ {print $3; exit}')
-    [ -n "${dll:-}" ] && [ -f "$dll" ] || die "cannot find SDL2.dll for build/db4a-port-sdl$exe
-  ldd said: $(ldd "build/db4a-port-sdl$exe" | grep -i sdl2 || echo '(nothing)')"
-    cp "$dll" "$dest/SDL2.dll"
+    # The MSYS2 SDL2 compatibility library loads SDL3 dynamically. ldd on
+    # the game alone misses both that library and its libiconv dependency.
+    bin="${MINGW_PREFIX:?Run Windows packaging from the MSYS2 UCRT64 shell}/bin"
+    cp "$bin/SDL2.dll" "$dest/"
+    if LC_ALL=C grep -aiq 'SDL3\.dll' "$bin/SDL2.dll"; then
+        cp "$bin/SDL3.dll" "$bin/libiconv-2.dll" "$dest/"
+        mkdir -p "$dest/licenses"
+        for lib in sdl2-compat SDL3 libiconv; do
+            cp -R "$MINGW_PREFIX/share/licenses/$lib" "$dest/licenses/"
+        done
+    fi
 fi
 
 # The settings file is the tracked template, which is entirely comments, plus
@@ -244,7 +247,9 @@ assets    linked into the executable
 
 Links against SDL2 at run time:
 $(if [ "$host" = windows ]; then
-      echo "  SDL2.dll, shipped in this folder -- sha1 $(sha1sum "$dest/SDL2.dll" | cut -d' ' -f1)"
+      for dll in "$dest"/*.dll; do
+          echo "  ${dll##*/}  sha1 $(sha1sum "$dll" | cut -d' ' -f1)"
+      done
   else
       ldd build/db4a-port-sdl 2>/dev/null | grep -i sdl | sed 's/^[[:space:]]*/  /' || echo '  (ldd unavailable)'
   fi)
@@ -363,7 +368,7 @@ if [ "$host" = windows ]; then
 ----------
 
 Double-click play.bat, or run it from a console. Everything it needs is in
-this folder -- SDL2.dll is here, and there is nothing to install.
+this folder, including the SDL runtime libraries.
 
     play.bat 4               a bigger window (the number is a pixel scale)
     play.bat --record        play, and write your inputs to report/

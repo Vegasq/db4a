@@ -103,7 +103,7 @@ You can start playing without extracting any assets.
 
 | | |
 |---|---|
-| `...-windows.zip` | Unzip anywhere and run `play.bat`. SDL2.dll is in the folder; there is nothing to install. |
+| `...-windows.zip` | Unzip anywhere and run `play.bat`. The SDL runtime libraries are included. |
 | `...-linux.tar.gz` | Needs SDL2 from your distribution; `./play.sh` says so and names the package if it is missing. |
 
 Each archive carries a `BUILD.txt` that identifies the build exactly -- quote
@@ -147,15 +147,14 @@ python3 -m pip install capstone pillow
 
 ### Windows
 
-Through [MSYS2](https://www.msys2.org/), from its **MINGW64** shell -- not the
-MSYS or the UCRT64 one. `gcc` there produces a native Windows binary linked
-against the MSYS2 SDL2.
+Open the **UCRT64** shell in [MSYS2](https://www.msys2.org/). Use the same
+package family for the compiler, SDL and Python tools.
 
 ```bash
 pacman -S --needed make diffutils coreutils \
-    mingw-w64-x86_64-gcc mingw-w64-x86_64-pkg-config mingw-w64-x86_64-SDL2 \
-    mingw-w64-x86_64-python mingw-w64-x86_64-python-capstone \
-    mingw-w64-x86_64-python-pillow
+    mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl2-compat \
+    mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-capstone \
+    mingw-w64-ucrt-x86_64-python-pillow
 ```
 
 capstone and Pillow come from `pacman`, never `pip`: pip has no wheel for
@@ -166,7 +165,7 @@ targets also use `cmp` from `diffutils`.
 The MSYS2 build produces `build/db4a-port.exe` and
 `build/db4a-port-sdl.exe`. The graphical program links against the
 Windows GUI subsystem. Redirect its diagnostics to a file or run it
-from the MINGW64 shell to see the startup banner.
+from the UCRT64 shell to see the startup banner.
 
 ### The ROM
 
